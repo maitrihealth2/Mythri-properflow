@@ -7,11 +7,7 @@ import os
 import sys
 import pathlib
 
-# Limit numerical backend threads to prevent memory/CPU thrashing on container environments
-os.environ.setdefault("OMP_NUM_THREADS", "1")
-os.environ.setdefault("MKL_NUM_THREADS", "1")
-os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+# Allow full CPU thread utilization unless overridden by environment
 os.environ["ENVIRONMENT"] = "production"
 os.environ.setdefault("SHOW_TERMINAL_FEED", "false")
 os.environ.setdefault("SHOW_TOKEN_USAGE", "false")
@@ -31,8 +27,8 @@ import uvicorn
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 8000))
-    # 1 worker default is optimal for async Python on single-core / free-tier containers
-    workers = int(os.getenv("WEB_CONCURRENCY", "1"))
+    default_workers = max(1, min(4, os.cpu_count() or 1))
+    workers = int(os.getenv("WEB_CONCURRENCY", str(default_workers)))
 
     print("=====================================================")
     print("   Affyne Labs - Mythri Backend (Production Server)  ")

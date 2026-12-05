@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from core.database.models import get_db, User, UserFeedback
-from security.authentication.api import get_current_user
+from modules.authentication.api import get_current_user
 
 router = APIRouter(prefix="/api/feedback", tags=["feedback"])
 

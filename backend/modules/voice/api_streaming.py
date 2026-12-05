@@ -17,7 +17,7 @@ _BASE = pathlib.Path(__file__).resolve().parent.parent.parent
 load_dotenv(_BASE / ".env")
 load_dotenv(_BASE / ".env.local", override=True)
 
-from security.authentication.service import decode_token
+from modules.authentication.service import decode_token
 
 router = APIRouter(prefix="/api/streaming", tags=["streaming"])
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
@@ -38,7 +38,7 @@ async def streaming_stt(websocket: WebSocket, session_id: str, ticket: str = Non
         await websocket.close(code=1008, reason="Authentication required")
         return
 
-    from security.authentication.api import consume_ws_ticket
+    from modules.authentication.api import consume_ws_ticket
     auth_user_id = consume_ws_ticket(raw_ticket)
     if not auth_user_id:
         print(f"[WS] Unauthorized: invalid or expired ticket for session {session_id}")

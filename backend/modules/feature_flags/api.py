@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from core.database.models import get_db, FeatureFlag, UserFeatureAccess, User
-from security.authentication.api import get_current_user
+from modules.authentication.api import get_current_user
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/features", tags=["features"])

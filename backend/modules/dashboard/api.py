@@ -5,7 +5,7 @@ import jwt
 from fastapi import APIRouter, Request, Query, HTTPException, status
 from sse_starlette.sse import EventSourceResponse
 
-from security.authentication.service import SECRET_KEY, ALGORITHM, ISSUER, AUDIENCE
+from modules.authentication.service import SECRET_KEY, ALGORITHM, ISSUER, AUDIENCE
 
 router = APIRouter(prefix="/api/telemetry", tags=["telemetry"])
 

@@ -7,7 +7,7 @@ from sqlalchemy import func
 from pydantic import BaseModel, Field, EmailStr
 
 from core.database.models import get_db, User, UserOnboarding, UserProfile
-from security.authentication.service import (
+from modules.authentication.service import (
     hash_password, verify_password,
     create_access_token, create_refresh_token,
     decode_token, store_refresh_token,

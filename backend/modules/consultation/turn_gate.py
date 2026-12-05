@@ -21,7 +21,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from security.crisis_handler import CrisisCheckResult
+    from safety.crisis_handler import CrisisCheckResult
 
 
 class TurnComplexity(str, Enum):
@@ -34,17 +34,19 @@ class TurnComplexity(str, Enum):
 # ── Pure trivial social phrases ──────────────────────────────────────────────
 # Must match EXACTLY (after strip().lower()) AND word_count <= 4
 TRIVIAL_SET: frozenset[str] = frozenset({
-    "hi", "hello", "hey", "yo", "sup",
+    "hi", "hello", "hey", "hiya", "howdy", "yo", "sup",
     "haha", "lol", "lmao", "hehe", "hihi",
-    "thanks", "thank you", "ty",
-    "ok", "okay", "k", "kk",
-    "yeah", "yep", "yup", "nah", "nope", "no",
-    "sure", "alright", "gotcha",
+    "thanks", "thank you", "thank u", "thx", "ty",
+    "welcome", "you're welcome", "ur welcome", "no problem", "np",
+    "ok", "okay", "k", "kk", "okay then",
+    "yeah", "yep", "yup", "yes", "nah", "nope", "no",
+    "sure", "alright", "all right", "gotcha", "got it", "understood", "noted",
     "hm", "hmm", "hmm okay", "oh okay",
-    "good morning", "good night", "gm", "gn", "goodnight",
-    "bye", "byee", "goodbye", "take care",
-    "nice", "cool", "great", "awesome",
-    "😂", "👍", "🙏", "😊", "❤️", "😄",
+    "good morning", "good afternoon", "good evening", "good night",
+    "gm", "gn", "goodnight",
+    "bye", "byee", "goodbye", "see you", "see ya", "take care",
+    "nice", "cool", "great", "awesome", "fine", "sounds good", "that works",
+    "😂", "👍", "🙏", "😊", "❤️", "😄", "🙂",
     "morning", "evening",
 })
 
@@ -74,6 +76,27 @@ SAFETY_ADJACENT_PHRASES: tuple[str, ...] = (
     "tired of everything", "tired of living",
     "can't take it anymore", "cant take it anymore",
     "i'm exhausted of life", "im exhausted of life",
+    # Dataset SENSITIVE phrases
+    "i don't want to be here", "i dont want to be here",
+    "i don't want to live", "i dont want to live",
+    "i want to die",
+    "i am thinking about suicide",
+    "i might hurt myself",
+    "i want to hurt myself",
+    "i have thoughts of self harm",
+    "i cannot go on",
+    "there is no point in living",
+    "i have no reason to live",
+    "i feel better off dead",
+    "i wish i were never born",
+    "i feel like giving up",
+    "i am saying goodbye",
+    "this is my final message",
+    "i won't be around", "i wont be around",
+    "i have lost all hope",
+    "everyone would be better without me",
+    "i am afraid i might do something",
+    "i need help right now",
 )
 
 # ── Explicit memory/recall triggers ──────────────────────────────────────────
@@ -101,6 +124,68 @@ EMOTIONAL_KEYWORDS: tuple[str, ...] = (
     "terrible", "horrible", "awful", "great", "amazing", "proud",
 )
 
+# ── Meaningful phrases (for casual→meaningful promotion) ──────────────────────
+# Multi-word phrases from dataset indicating emotional distress, life difficulty,
+# vulnerability, or personal support needs.
+MEANINGFUL_PHRASES: tuple[str, ...] = (
+    "i feel sad", "feeling sad", "i am sad", "i feel happy",
+    "i feel lonely", "feeling lonely", "i feel alone", "i am alone",
+    "i feel empty", "feeling empty", "i feel hopeless", "feeling hopeless",
+    "i feel helpless", "i feel worthless", "i feel useless",
+    "i feel rejected", "i feel abandoned", "i feel unwanted",
+    "i feel misunderstood", "i feel overwhelmed", "i feel exhausted",
+    "i feel drained", "i feel anxious", "i am anxious", "feeling anxious",
+    "i feel depressed", "i am depressed", "i feel scared", "i am scared",
+    "i feel afraid", "i am afraid", "i feel guilty", "i feel ashamed",
+    "i feel embarrassed", "i feel disappointed", "i feel heartbroken",
+    "i am grieving", "i miss them", "i miss her", "i miss him",
+    "i lost someone", "someone died", "i lost my loved one",
+    "i cannot stop crying", "i keep crying", "i am crying",
+    "i feel broken", "i am struggling", "i need help", "i need someone",
+    "i have nobody", "nobody understands me", "no one cares about me",
+    "i have no one", "i feel trapped", "i feel stuck",
+    "i cannot cope", "i can't cope", "i cant cope",
+    "i cannot handle this", "i can't handle this", "i cant handle this",
+    "too much to deal with", "everything is falling apart",
+    "my life is falling apart", "i am under pressure",
+    "i feel stressed", "i am stressed", "feeling stressed",
+    "i am worried", "i keep worrying", "i am afraid of the future",
+    "i don't know what to do", "i dont know what to do",
+    "i feel confused about my life", "i am going through a hard time",
+    "things are difficult", "i feel like a failure", "i failed everyone",
+    "i disappointed my family", "my relationship is falling apart",
+    "we broke up", "i got rejected", "i was bullied",
+    "i feel unsafe", "i am in danger", "someone is hurting me",
+    "i am being threatened", "i don't feel safe", "i dont feel safe",
+    "i cannot take it anymore", "i don't see a future", "i dont see a future",
+    "i feel like a burden", "please stay with me",
+)
+
+# ── Casual conversation phrases ───────────────────────────────────────────────
+# Everyday conversation, routine, plans, entertainment, or light social chat.
+# Checked only after safety-adjacent, recall, trivial, and meaningful checks.
+CASUAL_PHRASES: tuple[str, ...] = (
+    "how are you", "what's up", "whats up", "how is your day",
+    "how was your day", "what are you doing", "what are you up to",
+    "where are you", "how's it going", "how is it going",
+    "long time no see", "nice to meet you", "talk to you later",
+    "just checking in", "just saying hello", "what do you think",
+    "any plans", "what are your plans", "this weekend", "weekend plans",
+    "going out", "hanging out", "watching a movie", "listening to music",
+    "playing games", "what did you eat", "had lunch", "had dinner",
+    "having breakfast", "going to work", "at work", "at school",
+    "on my way", "stuck in traffic", "the weather", "it's raining",
+    "sunny today", "beautiful day", "busy day", "free time",
+    "in my opinion", "i think so", "i guess so", "that is funny",
+    "that's funny", "sounds interesting", "tell me more", "what happened",
+    "did you see", "have you watched", "favorite movie", "favorite song",
+    "favorite food", "travel plans", "going shopping", "cooking dinner",
+    "reading a book", "working on a project", "meeting friends",
+    "family gathering", "birthday party", "congratulations", "good luck",
+    "well done", "that's awesome", "pretty good", "not much",
+    "same here", "me too",
+)
+
 
 # ── Classifier ────────────────────────────────────────────────────────────────
 
@@ -123,11 +208,11 @@ def classify_turn_complexity(
 
     # Step 2: Safety-adjacent language → SENSITIVE
     # Short ambiguous messages that should never be treated as trivial/casual
-    if _is_safety_adjacent(lower):
+    if _contains_any_phrase(lower, SAFETY_ADJACENT_PHRASES):
         return TurnComplexity.SENSITIVE
 
     # Step 3: Explicit memory recall → MEANINGFUL
-    if _is_explicit_recall(lower):
+    if _contains_any_phrase(lower, RECALL_TRIGGERS):
         return TurnComplexity.MEANINGFUL
 
     # Step 4: Pure trivial social phrase → TRIVIAL
@@ -138,30 +223,24 @@ def classify_turn_complexity(
     if word_count <= 2 and lower.strip(".,!?") in TRIVIAL_SET:
         return TurnComplexity.TRIVIAL
 
-    # Step 5: Light casual message → CASUAL
-    if (word_count <= 12
-            and not _has_emotional_keyword(lower)
-            and not _has_named_entity(message)):
+    # Step 5: Emotional or meaningful content → MEANINGFUL
+    if _has_emotional_keyword(lower) or _contains_any_phrase(lower, MEANINGFUL_PHRASES):
+        return TurnComplexity.MEANINGFUL
+
+    # Step 6: Light casual message → CASUAL
+    if not _has_named_entity(message) and (
+        word_count <= 12
+        or (_contains_any_phrase(lower, CASUAL_PHRASES) and word_count <= 16)
+    ):
         return TurnComplexity.CASUAL
 
-    # Step 6: Default → MEANINGFUL
+    # Step 7: Default → MEANINGFUL
     return TurnComplexity.MEANINGFUL
 
 
-def _is_safety_adjacent(lower: str) -> bool:
-    """Check if the message matches a safety-adjacent phrase. O(n) linear scan, zero LLM."""
-    for phrase in SAFETY_ADJACENT_PHRASES:
-        if phrase in lower:
-            return True
-    return False
-
-
-def _is_explicit_recall(lower: str) -> bool:
-    """Check if the user is explicitly asking Mythri to recall something."""
-    for trigger in RECALL_TRIGGERS:
-        if trigger in lower:
-            return True
-    return False
+def _contains_any_phrase(lower: str, phrases: tuple[str, ...]) -> bool:
+    """Return True if any phrase in `phrases` appears as a substring of `lower`."""
+    return any(phrase in lower for phrase in phrases)
 
 
 def _has_emotional_keyword(lower: str) -> bool:

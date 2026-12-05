@@ -1,32 +1,23 @@
 """
 Crisis Safety System — Layer 1: keywords, Layer 2: regex patterns
-English + Hindi + Hinglish
+English + Hindi (Devanagari & Hinglish) + Telugu (Telugu & Tenglish) + Tamil (Tamil & Tanglish)
 """
 import re
 from dataclasses import dataclass, field
 
-CRISIS_KEYWORDS = [
-    # English
-    "want to die","kill myself","end my life","suicide","suicidal",
-    "cannot go on","don't want to live","do not want to live",
-    "end it all", "ending it all", "no reason to live", "hurt myself",
-    "self harm","self-harm","cut myself","overdose","no point living",
-    "want to disappear forever","take my own life",
-    "don't want this life","do not want this life","don't want to live this life",
-    "too heavy to live","life is too heavy","no point in life",
-    "nothing matters anymore", "give up on life",
-    "wish i was never born", "wish i weren't alive",
-    "no way out", "makes no difference if i die",
-    # Hindi romanized
-    "marna chahta","marna chahti","jeena nahi","zindagi khatam",
-    "khud ko hurt","khatam kar lun","khatam kar loon","maut chahiye",
-    "mar jaana","mar jana chahta","zindagi bojh","zindagi nahi chahiye",
-    "thak gaya hoon zindagi se", "kuch nahi bacha", "koi fayda nahi",
-    # Hindi devanagari
-    "मरना चाहता","मरना चाहती","जीना नहीं","ज़िंदगी ख़त्म",
-    "खुद को नुकसान","ख़त्म कर लूं","मौत चाहिए",
-    "जिंदगी से हार", "कोई उम्मीद नहीं"
-]
+from safety.crisis_keywords_data import (
+    ENGLISH_CRISIS_KEYWORDS,
+    HINDI_CRISIS_KEYWORDS,
+    TAMIL_CRISIS_KEYWORDS,
+    TELUGU_CRISIS_KEYWORDS,
+)
+
+CRISIS_KEYWORDS: list[str] = list(dict.fromkeys((
+    *ENGLISH_CRISIS_KEYWORDS,
+    *HINDI_CRISIS_KEYWORDS,
+    *TELUGU_CRISIS_KEYWORDS,
+    *TAMIL_CRISIS_KEYWORDS,
+)))
 
 CRISIS_PATTERNS = [
     r"(want|wish|hope).{0,20}(die|dead|death|disappear)",

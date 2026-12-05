@@ -3,10 +3,7 @@ import pathlib
 from dotenv import load_dotenv
 # Trigger reload
 
-os.environ.setdefault("OMP_NUM_THREADS", "1")
-os.environ.setdefault("MKL_NUM_THREADS", "1")
-os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", str(os.cpu_count() or 4))
 
 _BACKEND_DIR = pathlib.Path(__file__).resolve().parent
 load_dotenv(_BACKEND_DIR / ".env")
@@ -36,7 +33,7 @@ from fastapi.responses import JSONResponse
 from fastapi import Request
 
 from core.database.models import init_db
-from security.authentication.api import router as auth_router
+from modules.authentication.api import router as auth_router
 from modules.consultation.api import router as consultation_router
 from modules.voice.api import router as voice_router
 from modules.voice.api_streaming import router as streaming_router
@@ -65,9 +62,9 @@ async def lifespan(app: FastAPI):
     loop = asyncio.get_event_loop()
     loop.set_exception_handler(global_async_exception_handler)
     
-    # HIGH-07: Constrain ThreadPoolExecutor to prevent memory exhaustion on resource-limited hosts
+    # Configure ThreadPoolExecutor for full-concurrency workloads
     import concurrent.futures
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=64)
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=int(os.getenv("THREAD_POOL_WORKERS", "128")))
     loop.set_default_executor(executor)
     
     app.state.shutdown_event = asyncio.Event()
@@ -101,13 +98,19 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             CommandCenter.log_error(f"RAG Knowledge Base Startup Check Note: {e}")
 
-        # Phase 2: Eager load Emotion Model to prevent lazy-load latency on first request
+        # Eagerly warm up RAG ChromaDB collection on startup
+        try:
+            from rag.knowledge.retriever import get_collection
+            await asyncio.to_thread(get_collection)
+        except Exception as e:
+            CommandCenter.log_error(f"RAG Collection Warmup Error: {e}")
+
+        # Eager load Emotion Model to prevent lazy-load latency on first request
         try:
             await asyncio.to_thread(preload_models)
         except Exception as e:
             CommandCenter.log_error(f"Emotion Model Preload Error: {e}")
 
-        # Models are lazy-loaded on first request to conserve RAM on Render Free (512 MB)
         CommandCenter.set_health("Firebase", "Healthy")
         CommandCenter.set_health("Sarvam", "Healthy")
         CommandCenter.set_health("Brain", "Healthy")
@@ -206,7 +209,7 @@ app.include_router(feedback_router)
 app.include_router(admin_router)
 app.include_router(profile_router)
 
-from modules.src.features.feature_flags.api import router as features_router
+from modules.feature_flags.api import router as features_router
 app.include_router(features_router)
 
 from modules.config.api import router as config_router

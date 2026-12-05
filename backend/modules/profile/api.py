@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 
 from core.database.models import get_db, User, UserOnboarding, UserPersonaProfile, UserProfile, func
-from security.authentication.api import get_current_user
+from modules.authentication.api import get_current_user
 from .schemas import ProfileResponse, ProfileUpdate
 
 router = APIRouter(prefix="/api/user", tags=["user"])

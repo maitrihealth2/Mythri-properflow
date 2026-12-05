@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, WebSocke
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from security.authentication.service import decode_token
+from modules.authentication.service import decode_token
 
 from core.database.models import get_db, Session as DBSession, Message, MessageEmotion, MessageAnalysis, ResponseMetadata, RiskLog, User, ExerciseLog, UserPersonaProfile, UserOnboarding
 from providers.sarvam.sarvam_client import stream_chat_with_mythri
@@ -15,10 +15,10 @@ from rag.brain.emotion_detector import detect_emotion, detect_emotion_heuristic
 from rag.brain.analyst import should_skip_assessor, assess_turn
 from rag.brain.pattern_analyzer import analyze_patterns
 from providers.sarvam.voice_client import get_language_prompt
-from security.crisis_handler import check_for_crisis
+from safety.crisis_handler import check_for_crisis
 from modules.profile.service import get_persona_summary, update_persona
 from rag.brain.state_tracker import tracker
-from security.authentication.api import get_current_user, get_approved_user
+from modules.authentication.api import get_current_user, get_approved_user
 from modules.dashboard.api import broadcast_event
 from core.logger.terminal import CommandCenter
 from modules.consultation.support_router import route as support_route
@@ -254,7 +254,7 @@ async def send_message(
     # TRIVIAL/CASUAL messages that cleared the crisis+safety-adjacent check
     # do not need an additional LLM safety call.
     if turn_complexity in (TurnComplexity.MEANINGFUL, TurnComplexity.SENSITIVE):
-        from security.safety_validator import evaluate_input_safety
+        from safety.safety_validator import evaluate_input_safety
         background_tasks.add_task(evaluate_input_safety, req.message)
 
     def _get_past_messages():
@@ -545,7 +545,7 @@ async def send_message(
             # like "Hey! 😊" that clearly cannot violate safety rules.
             if turn_complexity in (TurnComplexity.MEANINGFUL, TurnComplexity.SENSITIVE):
                 try:
-                    from security.safety_validator import evaluate_output_safety
+                    from safety.safety_validator import evaluate_output_safety
                     safety_result = await evaluate_output_safety(req.message, final_text)
                     if not safety_result.get("is_safe", True):
                         violation = safety_result.get("violation_category", "unknown")
@@ -1237,7 +1237,7 @@ def get_session_analysis(
     }
 
 from ai_engine.proactive_engine import manager
-from security.authentication.service import decode_token
+from modules.authentication.service import decode_token
 
 @router.websocket("/ws/events")
 async def websocket_events(websocket: WebSocket, session_id: str, ticket: str = None, token: str = None):
@@ -1246,7 +1246,7 @@ async def websocket_events(websocket: WebSocket, session_id: str, ticket: str = 
     auth_user_id = None
 
     if raw_ticket:
-        from security.authentication.api import consume_ws_ticket
+        from modules.authentication.api import consume_ws_ticket
         auth_user_id = consume_ws_ticket(raw_ticket)
     elif token or websocket.query_params.get("token"):
         raw_token = token or websocket.query_params.get("token")

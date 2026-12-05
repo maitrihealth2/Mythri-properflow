@@ -29,8 +29,8 @@ if "sqlite" in DATABASE_URL:
 else:
     # Production PostgreSQL pooling (Neon PgBouncer recommended setup)
     engine_kwargs["poolclass"] = QueuePool
-    engine_kwargs["pool_size"] = 10
-    engine_kwargs["max_overflow"] = 5
+    engine_kwargs["pool_size"] = 20
+    engine_kwargs["max_overflow"] = 20
     engine_kwargs["pool_timeout"] = 30
     engine_kwargs["pool_recycle"] = 300
     engine_kwargs["connect_args"] = {

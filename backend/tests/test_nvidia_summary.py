@@ -19,7 +19,7 @@ import pathlib
 import json
 
 # ── Path bootstrap ──────────────────────────────────────────────────────────
-BASE = pathlib.Path(__file__).resolve().parent
+BASE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 
 from dotenv import load_dotenv

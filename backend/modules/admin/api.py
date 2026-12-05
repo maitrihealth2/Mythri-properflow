@@ -12,7 +12,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import jwt
 
 from core.database.models import get_db, User, UserOnboarding, UserFeedback, UserProfile, Session as DBSession, Message, MessageEmotion, AppConfiguration
-from security.authentication.service import SECRET_KEY, ALGORITHM, ISSUER, AUDIENCE
+from modules.authentication.service import SECRET_KEY, ALGORITHM, ISSUER, AUDIENCE
 
 def _sanitize_csv_cell(value):
     """CWE-1236: Neutralize formula injection in CSV exports."""

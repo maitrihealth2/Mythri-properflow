@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from fastapi import FastAPI, Request
 from starlette.responses import JSONResponse
 
-from security.authentication.service import SECRET_KEY, ALGORITHM, ISSUER, AUDIENCE, create_access_token
+from modules.authentication.service import SECRET_KEY, ALGORITHM, ISSUER, AUDIENCE, create_access_token
 from security.prompt_guard import scan_user_input
 from security.pii_scrubber import scrub_pii
 from core.middleware.audit import _pseudonymize_ip, PII_FIELDS, REDACT_STRING

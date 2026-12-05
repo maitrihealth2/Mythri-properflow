@@ -29,8 +29,8 @@ from core.database.models import (
     RefreshToken, CompanionMemory, init_db, Base
 )
 from sqlalchemy import text, inspect
-from security.authentication.service import create_access_token, decode_token, hash_password, verify_password
-from security.crisis_handler import check_for_crisis
+from modules.authentication.service import create_access_token, decode_token, hash_password, verify_password
+from safety.crisis_handler import check_for_crisis
 from security.prompt_guard import scan_user_input
 from security.pii_scrubber import scrub_pii
 from rag.brain.emotion_detector import detect_emotion_heuristic
@@ -246,7 +246,7 @@ def run_gate_validation():
     # 8. WebSocket / Voice Ticket Test
     print("\n[GATE 8] WebSocket Voice Ticket Smoke Test...")
     try:
-        from security.authentication.api import issue_ws_ticket, consume_ws_ticket
+        from modules.authentication.api import issue_ws_ticket, consume_ws_ticket
         # Simulate ticket generation
         mock_user = User(id=test_user_id or 999, username="gate_user", email="gate@affyne.com")
         ticket_res = issue_ws_ticket(current_user=mock_user)

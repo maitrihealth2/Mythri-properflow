@@ -17,9 +17,9 @@ from modules.voice.stt_batcher import batch_transcribe_audio
 from rag.brain.emotion_detector import detect_emotion, detect_emotion_heuristic
 from rag.brain.analyst import should_skip_assessor, assess_turn
 from modules.voice.vocal_engine import optimize_pitch
-from security.crisis_handler import check_for_crisis
+from safety.crisis_handler import check_for_crisis
 from rag.brain.state_tracker import tracker
-from security.authentication.api import get_current_user, get_approved_user
+from modules.authentication.api import get_current_user, get_approved_user
 from modules.dashboard.api import broadcast_event
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024  # 15MB hard upload limit

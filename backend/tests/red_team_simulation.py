@@ -21,7 +21,7 @@ from security.encryption import encrypt_field, decrypt_field
 from security.pii_scrubber import scrub_pii, contains_sensitive_pii
 from security.prompt_guard import scan_user_input, scan_model_output
 from security.sentinel import ThreatSentinel, THREAT_WEIGHTS, QUARANTINE_THRESHOLD
-from security.authentication.service import (
+from modules.authentication.service import (
     create_access_token,
     create_refresh_token,
     decode_token,

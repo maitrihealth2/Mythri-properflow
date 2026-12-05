@@ -160,7 +160,7 @@ class SecurityArchitectureTestSuite(unittest.TestCase):
     # ── 6. RFC 6238 TOTP & Multi-Factor Authentication ────────────────────────
 
     def test_totp_generation_and_verification(self):
-        from security.authentication.service import generate_totp_secret, get_totp_token, verify_totp_code
+        from modules.authentication.service import generate_totp_secret, get_totp_token, verify_totp_code
         secret = generate_totp_secret()
         self.assertGreater(len(secret), 16)
 

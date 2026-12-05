@@ -25,7 +25,7 @@ from core.database.models import (
     RefreshToken, CompanionMemory, init_db, Base
 )
 from sqlalchemy import text, inspect
-from security.authentication.service import create_access_token, decode_token, hash_password, verify_password
+from modules.authentication.service import create_access_token, decode_token, hash_password, verify_password
 from rag.knowledge.retriever import retrieve_context, is_knowledge_base_ready
 
 def test_1_database_indexes():

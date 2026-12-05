@@ -50,7 +50,7 @@ def get_encryption_key(version: str = "v1") -> bytes:
             pass
 
     # Deterministic HKDF derivation from SECRET_KEY with version-specific salt/info
-    from security.authentication.service import SECRET_KEY
+    from modules.authentication.service import SECRET_KEY
     salt = f"mythri-fle-salt-{version}".encode("utf-8")
     info = f"mythri-field-level-encryption-{version}".encode("utf-8")
     _KEY_CACHE[version] = _derive_key(SECRET_KEY, salt, info)

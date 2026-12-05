@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from security.encryption import encrypt_field
 
-BACKUP_DIR = os.getenv("BACKUP_STORAGE_DIR", os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "backups"))
+BACKUP_DIR = os.getenv("BACKUP_STORAGE_DIR", os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "backups"))
 
 def _compute_sha256(filepath: str) -> str:
     """Computes SHA-256 checksum of a file."""
