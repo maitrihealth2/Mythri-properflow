@@ -42,6 +42,8 @@ class FirebaseClient:
             data = response.json()
             if not response.is_success:
                 error_msg = data.get("error", {}).get("message", "Authentication failed")
+                raise HTTPException(status_code=401, detail=f"Firebase Error: {error_msg}")
+            return data
     async def send_password_reset(self, email: str):
         url = f"{self.base_url}:sendOobCode?key={self.api_key}"
         payload = {

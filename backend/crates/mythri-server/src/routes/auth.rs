@@ -742,20 +742,18 @@ async fn forgot_password(
 async fn complete_waitlist(
     State(state): State<AppState>,
     user: AuthUser,
-    Json(payload): Json<Value>,
+    Json(_payload): Json<Value>,
 ) -> Result<impl IntoResponse, AppError> {
-    let profession = payload["profession"].as_str().unwrap_or("");
-    let therapy_focus = payload["therapy_focus"].as_str().unwrap_or("");
-    let _ = sqlx::query(
-        "UPDATE user_profiles SET profession = $1, therapy_focus = $2, updated_at = CURRENT_TIMESTAMP WHERE user_id = $3",
-    )
-    .bind(profession)
-    .bind(therapy_focus)
-    .bind(user.user_id)
-    .execute(&state.db)
-    .await;
+    sqlx::query("UPDATE users SET waitlist_status = 'approved', updated_at = CURRENT_TIMESTAMP WHERE id = $1")
+        .bind(user.user_id)
+        .execute(&state.db)
+        .await?;
 
-    Ok(Json(json!({ "status": "completed" })))
+    Ok(Json(json!({
+        "status": "approved",
+        "message": "All 5 steps completed! Welcome to Mythri Sanctuary.",
+        "waitlist_status": "approved"
+    })))
 }
 
 async fn report_issue(user: AuthUser, Json(payload): Json<Value>) -> impl IntoResponse {

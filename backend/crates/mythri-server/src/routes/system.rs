@@ -1,13 +1,14 @@
-use crate::routes::auth::{create_jwt, AuthUser};
+use crate::routes::auth::{create_jwt, AuthUser, Claims};
 use crate::state::AppState;
 use axum::{
-    extract::{Path, State},
-    http::header,
+    extract::{Path, Query, State},
+    http::{header, HeaderMap},
     response::sse::{Event, KeepAlive, Sse},
     response::IntoResponse,
     routing::{get, post, put},
     Json, Router,
 };
+use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use futures::Stream;
 use mythri_core::error::AppError;
 use mythri_security::{encryption::decrypt_field, pii_scrubber::scrub_pii, sentinel::SENTINEL};
@@ -253,7 +254,7 @@ async fn admin_login(
         return Err(AppError::Unauthorized("Invalid admin credentials".into()));
     }
     let (token, _) = create_jwt(0, &payload.email, "admin", "admin", None, &state.config.secret_key, 120)?;
-    Ok(Json(json!({ "access_token": token, "token_type": "bearer" })))
+    Ok(Json(json!({ "token": token, "access_token": token, "token_type": "bearer" })))
 }
 
 async fn admin_get_feedback_mode(
@@ -433,6 +434,14 @@ async fn admin_get_session(
     Ok(Json(json!({ "session_id": id, "messages": messages })))
 }
 
+fn sanitize_csv_cell(val: &str) -> String {
+    if val.starts_with(['=', '+', '-', '@', '\t', '\r', '|', '%']) {
+        format!("'{val}")
+    } else {
+        val.to_string()
+    }
+}
+
 async fn admin_export_user(
     State(state): State<AppState>,
     user: AuthUser,
@@ -448,7 +457,7 @@ async fn admin_export_user(
         let sid: i64 = r.try_get("session_id").unwrap_or(0);
         let role: String = r.try_get("role").unwrap_or_default();
         let raw: String = r.try_get("content").unwrap_or_default();
-        let dec = decrypt_field(&raw, &state.config.secret_key).replace('"', "\"\"");
+        let dec = sanitize_csv_cell(&decrypt_field(&raw, &state.config.secret_key)).replace('"', "\"\"");
         csv.push_str(&format!("{sid},\"{role}\",\"{dec}\"\n"));
     }
     Ok(([(header::CONTENT_TYPE, "text/csv")], csv))
@@ -468,7 +477,7 @@ async fn admin_export_session(
     for r in rows {
         let role: String = r.try_get("role").unwrap_or_default();
         let raw: String = r.try_get("content").unwrap_or_default();
-        let dec = decrypt_field(&raw, &state.config.secret_key).replace('"', "\"\"");
+        let dec = sanitize_csv_cell(&decrypt_field(&raw, &state.config.secret_key)).replace('"', "\"\"");
         csv.push_str(&format!("\"{role}\",\"{dec}\"\n"));
     }
     Ok(([(header::CONTENT_TYPE, "text/csv")], csv))
@@ -640,12 +649,44 @@ async fn admin_disable_maintenance(
     Ok(Json(json!({ "maintenance_mode": false })))
 }
 
+#[derive(Deserialize)]
+struct TelemetryQuery {
+    token: Option<String>,
+}
+
 async fn telemetry_stream(
     State(state): State<AppState>,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    headers: HeaderMap,
+    Query(q): Query<TelemetryQuery>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
+    let raw_token = q
+        .token
+        .or_else(|| {
+            headers
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.strip_prefix("Bearer "))
+                .map(String::from)
+        })
+        .ok_or_else(|| AppError::Unauthorized("Admin token required for telemetry stream".into()))?;
+
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.set_issuer(&["mythri-backend"]);
+    validation.set_audience(&["mythri-client"]);
+    let data = decode::<Claims>(
+        &raw_token,
+        &DecodingKey::from_secret(state.config.secret_key.as_bytes()),
+        &validation,
+    )
+    .map_err(|_| AppError::Unauthorized("Invalid admin token".into()))?;
+
+    if data.claims.role.as_deref() != Some("admin") {
+        return Err(AppError::forbidden("Admin privileges required"));
+    }
+
     let rx = state.telemetry_tx.subscribe();
     let stream = async_stream_telemetry(rx);
-    Sse::new(stream).keep_alive(KeepAlive::default())
+    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
 
 fn async_stream_telemetry(

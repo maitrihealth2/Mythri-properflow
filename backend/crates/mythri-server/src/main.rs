@@ -1,7 +1,12 @@
 mod routes;
 mod state;
 
-use axum::{middleware, routing::get, Router};
+use axum::{
+    http::{header, HeaderValue, Method},
+    middleware,
+    routing::get,
+    Router,
+};
 use mythri_core::{
     config::AppConfig,
     db::init_pool,
@@ -21,6 +26,17 @@ async fn main() -> anyhow::Result<()> {
     let config = AppConfig::from_env();
     let pool = init_pool(&config.database_url).await?;
     let port = config.port;
+    let origins: Vec<HeaderValue> = config
+        .allowed_origins
+        .iter()
+        .filter_map(|o| o.parse::<HeaderValue>().ok())
+        .collect();
+    let cors = CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS, Method::HEAD])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::COOKIE])
+        .allow_credentials(true);
+
     let state = AppState::new(config, pool);
 
     let app = Router::new()
@@ -33,7 +49,7 @@ async fn main() -> anyhow::Result<()> {
         .nest_service("/telemetry_ui", ServeDir::new("modules/telemetry_ui"))
         .layer(middleware::from_fn(audit_middleware))
         .layer(middleware::from_fn(security_middleware))
-        .layer(CorsLayer::permissive())
+        .layer(cors)
         .with_state(state);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));

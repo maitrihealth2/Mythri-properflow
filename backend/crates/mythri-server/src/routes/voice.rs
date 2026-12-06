@@ -3,7 +3,7 @@ use crate::state::AppState;
 use axum::{
     extract::{
         ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
-        Multipart, Path, State,
+        Multipart, Path, Query, State,
     },
     http::header,
     response::IntoResponse,
@@ -168,12 +168,39 @@ async fn voice_conversation(
     })))
 }
 
+#[derive(Deserialize)]
+struct StreamWsQuery {
+    ticket: Option<String>,
+}
+
 async fn ws_stream(
     ws: WebSocketUpgrade,
     Path(session_id): Path<String>,
+    Query(q): Query<StreamWsQuery>,
     State(state): State<AppState>,
-) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_socket(socket, session_id, state))
+) -> Result<impl IntoResponse, AppError> {
+    let ticket = q
+        .ticket
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| AppError::Unauthorized("WebSocket ticket required".into()))?;
+    let (_, (user_id, _)) = state
+        .ws_tickets
+        .remove(&ticket)
+        .ok_or_else(|| AppError::Unauthorized("Invalid or expired WebSocket ticket".into()))?;
+
+    let owns_session = sqlx::query("SELECT id FROM sessions WHERE (id = $1 OR session_token = $2) AND user_id = $3")
+        .bind(session_id.parse::<i64>().unwrap_or(-1))
+        .bind(&session_id)
+        .bind(user_id)
+        .fetch_optional(&state.db)
+        .await?
+        .is_some();
+
+    if !owns_session {
+        return Err(AppError::forbidden("Session does not belong to user"));
+    }
+
+    Ok(ws.on_upgrade(move |socket| handle_ws_socket(socket, session_id, state)))
 }
 
 async fn handle_ws_socket(mut socket: WebSocket, session_id: String, state: AppState) {

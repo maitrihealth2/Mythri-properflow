@@ -328,10 +328,12 @@ async fn ws_events(
     Query(q): Query<WsQuery>,
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, AppError> {
-    if let Some(ticket) = q.ticket {
-        if state.ws_tickets.remove(&ticket).is_none() {
-            return Err(AppError::Unauthorized("Invalid WebSocket ticket".into()));
-        }
+    let ticket = q
+        .ticket
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| AppError::Unauthorized("WebSocket ticket required".into()))?;
+    if state.ws_tickets.remove(&ticket).is_none() {
+        return Err(AppError::Unauthorized("Invalid WebSocket ticket".into()));
     }
     Ok(ws.on_upgrade(move |socket| handle_events_socket(socket, state)))
 }
