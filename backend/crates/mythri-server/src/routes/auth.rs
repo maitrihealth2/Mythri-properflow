@@ -26,6 +26,7 @@ pub fn router() -> Router<AppState> {
         .route("/ws-ticket", post(issue_ws_ticket))
         .route("/me", get(get_me))
         .route("/forgot-password", post(forgot_password))
+        .route("/waitlist/complete", post(complete_waitlist))
         .route("/report-issue", post(report_issue))
 }
 
@@ -736,6 +737,25 @@ async fn forgot_password(
 ) -> impl IntoResponse {
     let _ = state.firebase.send_password_reset(&payload.email).await;
     Json(json!({ "message": "If the account exists, a reset email has been sent." }))
+}
+
+async fn complete_waitlist(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(payload): Json<Value>,
+) -> Result<impl IntoResponse, AppError> {
+    let profession = payload["profession"].as_str().unwrap_or("");
+    let therapy_focus = payload["therapy_focus"].as_str().unwrap_or("");
+    let _ = sqlx::query(
+        "UPDATE user_profiles SET profession = $1, therapy_focus = $2, updated_at = CURRENT_TIMESTAMP WHERE user_id = $3",
+    )
+    .bind(profession)
+    .bind(therapy_focus)
+    .bind(user.user_id)
+    .execute(&state.db)
+    .await;
+
+    Ok(Json(json!({ "status": "completed" })))
 }
 
 async fn report_issue(user: AuthUser, Json(payload): Json<Value>) -> impl IntoResponse {
