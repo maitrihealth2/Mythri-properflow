@@ -1,47 +1,56 @@
+# ── Stage 1: Build Rust Workspace ────────────────────────────────────────────
+FROM rust:1.85-slim AS rust-builder
+
+WORKDIR /build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    pkg-config libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY Cargo.toml ./
+COPY crates ./crates
+
+RUN cargo build --release -p mythri-server
+
+# ── Stage 2: Runtime (Rust Server + Untouched Python RAG Sidecar) ────────────
 FROM python:3.12-slim
 
 WORKDIR /app
 
-# Install system-level dependencies needed by native packages (libsndfile1, ffmpeg, build tools, curl)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    g++ \
-    libffi-dev \
-    libssl-dev \
     libsndfile1 \
     ffmpeg \
-    curl \
+    libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements file first for Docker layer caching
+# Install Python dependencies required by the untouched rag/ sidecar
 COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+# Copy compiled Rust server binary
+COPY --from=rust-builder /build/target/release/mythri-server /app/mythri-server
 
-# Create application user and necessary runtime directories
+# Copy untouched Python RAG package, sidecar wrapper, static UI, and assets
+COPY rag ./rag
+COPY rag_sidecar.py ./rag_sidecar.py
+COPY providers ./providers
+COPY ai_engine ./ai_engine
+COPY modules/telemetry_ui ./modules/telemetry_ui
+COPY assets ./assets
+COPY start.sh ./start.sh
+
 RUN useradd -m -u 1000 appuser && \
-    mkdir -p /app/.cache/huggingface /app/data /app/knowledge && \
+    mkdir -p /app/logs /app/backups /app/rag/knowledge/chroma_db && \
+    chmod +x /app/start.sh /app/mythri-server && \
     chown -R appuser:appuser /app
-
-# Copy application code
-COPY . .
-
-# Ensure appuser owns all copied files and writable paths
-RUN chown -R appuser:appuser /app
-
-# Set environment variables
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    HF_HOME=/app/.cache/huggingface \
-    ENVIRONMENT=production \
-    SHOW_TERMINAL_FEED=false \
-    PORT=8000
 
 USER appuser
 
-# Expose default port
+ENV ENVIRONMENT=production \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    RAG_SIDECAR_URL=http://127.0.0.1:8001 \
+    PORT=8000
+
 EXPOSE 8000
 
-# Run production runner
-CMD ["python", "run_prod.py"]
+CMD ["/app/start.sh"]

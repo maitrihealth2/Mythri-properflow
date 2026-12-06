@@ -1,0 +1,18 @@
+[package]
+name = "mythri-memory"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mythri-core = { path = "../mythri-core" }
+mythri-providers = { path = "../mythri-providers" }
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+regex.workspace = true
+dashmap.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
