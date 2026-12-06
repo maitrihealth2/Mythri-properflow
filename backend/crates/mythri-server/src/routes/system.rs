@@ -34,25 +34,28 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn get_feedback_mode(State(state): State<AppState>) -> impl IntoResponse {
-    let row = sqlx::query("SELECT value FROM app_configurations WHERE key = 'feedback_flow_version'")
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
+    let row = sqlx::query(
+        "SELECT config_value FROM app_configuration WHERE config_key = 'feedback_flow_version'",
+    )
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
     let mode = row
-        .and_then(|r| r.try_get::<String, _>("value").ok())
+        .and_then(|r| r.try_get::<String, _>("config_value").ok())
         .unwrap_or_else(|| "new".to_string());
     Json(json!({ "feedback_flow_version": mode }))
 }
 
 async fn get_my_flags(State(state): State<AppState>, user: AuthUser) -> impl IntoResponse {
-    let global_rows = sqlx::query("SELECT name FROM feature_flags WHERE is_active = true")
-        .fetch_all(&state.db)
-        .await
-        .unwrap_or_default();
+    let global_rows =
+        sqlx::query("SELECT feature_name FROM feature_flags WHERE is_active_for_all = true")
+            .fetch_all(&state.db)
+            .await
+            .unwrap_or_default();
     let mut flags: Vec<String> = global_rows
         .into_iter()
-        .filter_map(|r| r.try_get::<String, _>("name").ok())
+        .filter_map(|r| r.try_get::<String, _>("feature_name").ok())
         .collect();
 
     let user_rows = sqlx::query("SELECT feature_name FROM user_feature_access WHERE user_id = $1")
@@ -75,14 +78,20 @@ async fn submit_feedback(
     user: AuthUser,
     Json(payload): Json<Value>,
 ) -> Result<impl IntoResponse, AppError> {
-    let feedback_text = payload["feedback_text"].as_str().unwrap_or("");
-    let overall_rating = payload["overall_rating"].as_i64().unwrap_or(5);
+    let content = payload["feedback_text"]
+        .as_str()
+        .or_else(|| payload["content"].as_str())
+        .unwrap_or("");
+    let rating = payload["overall_rating"]
+        .as_i64()
+        .or_else(|| payload["rating"].as_i64())
+        .unwrap_or(5);
     let _ = sqlx::query(
-        "INSERT INTO user_feedbacks (user_id, feedback_text, overall_rating, created_at) VALUES ($1, $2, $3, CURRENT_TIMESTAMP)",
+        "INSERT INTO user_feedback (user_id, content, rating, created_at) VALUES ($1, $2, $3, CURRENT_TIMESTAMP)",
     )
     .bind(user.user_id)
-    .bind(feedback_text)
-    .bind(overall_rating)
+    .bind(content)
+    .bind(rating)
     .execute(&state.db)
     .await?;
 
@@ -128,10 +137,16 @@ async fn update_profile(
 ) -> Result<impl IntoResponse, AppError> {
     let preferred_name = payload["preferred_name"].as_str().unwrap_or("");
     let preferred_language = payload["preferred_language"].as_str().unwrap_or("en-IN");
-    sqlx::query(
-        "UPDATE user_profiles SET preferred_name = $1, preferred_language = $2 WHERE user_id = $3",
+    let _ = sqlx::query(
+        "UPDATE user_profiles SET preferred_name = $1 WHERE user_id = $2",
     )
     .bind(preferred_name)
+    .bind(user.user_id)
+    .execute(&state.db)
+    .await?;
+    let _ = sqlx::query(
+        "UPDATE users SET preferred_language = $1 WHERE id = $2",
+    )
     .bind(preferred_language)
     .bind(user.user_id)
     .execute(&state.db)
@@ -147,16 +162,17 @@ async fn submit_onboarding(
     let preferred_name = payload["preferred_name"].as_str().unwrap_or("");
     let preferred_language = payload["preferred_language"].as_str().unwrap_or("en-IN");
     let _ = sqlx::query(
-        "INSERT INTO user_onboardings (user_id, completed, created_at) VALUES ($1, true, CURRENT_TIMESTAMP)",
+        "INSERT INTO user_onboarding (user_id, preferred_name, language, is_completed, completed_at) VALUES ($1, $2, $3, true, CURRENT_TIMESTAMP)",
     )
     .bind(user.user_id)
+    .bind(preferred_name)
+    .bind(preferred_language)
     .execute(&state.db)
     .await;
     let _ = sqlx::query(
-        "UPDATE user_profiles SET preferred_name = $1, preferred_language = $2 WHERE user_id = $3",
+        "UPDATE user_profiles SET preferred_name = $1 WHERE user_id = $2",
     )
     .bind(preferred_name)
-    .bind(preferred_language)
     .bind(user.user_id)
     .execute(&state.db)
     .await;
@@ -164,13 +180,13 @@ async fn submit_onboarding(
 }
 
 async fn onboarding_status(State(state): State<AppState>, user: AuthUser) -> impl IntoResponse {
-    let row = sqlx::query("SELECT completed FROM user_onboardings WHERE user_id = $1")
+    let row = sqlx::query("SELECT is_completed FROM user_onboarding WHERE user_id = $1")
         .bind(user.user_id)
         .fetch_optional(&state.db)
         .await
         .ok()
         .flatten();
-    let completed = row.and_then(|r| r.try_get::<bool, _>("completed").ok()).unwrap_or(false);
+    let completed = row.and_then(|r| r.try_get::<bool, _>("is_completed").ok()).unwrap_or(false);
     Json(json!({ "completed": completed }))
 }
 

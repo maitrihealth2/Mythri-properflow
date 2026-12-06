@@ -50,19 +50,18 @@ impl MemoryManager {
         // 2. Extract candidate long-term memories & persist to companion_memories
         let candidates = MemoryExtractor::extract(user_text);
         for cand in candidates {
-            let cat_str = serde_json::to_string(&cand.category)
+            let mem_type = serde_json::to_string(&cand.category)
                 .unwrap_or_else(|_| "\"personal_facts\"".into())
                 .trim_matches('"')
                 .to_string();
             let _ = sqlx::query(
-                "INSERT INTO companion_memories (user_id, category, content, importance, confidence, status, created_at, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                "INSERT INTO companion_memories (user_id, memory_type, content, importance_score, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
             )
             .bind(user_id)
-            .bind(cat_str)
+            .bind(mem_type)
             .bind(&cand.content)
             .bind(cand.importance)
-            .bind(cand.confidence)
             .execute(pool)
             .await;
         }
@@ -76,7 +75,7 @@ impl MemoryManager {
         current_emotion: &str,
     ) -> String {
         let rows = sqlx::query(
-            "SELECT id, category, content, importance, confidence FROM companion_memories WHERE user_id = $1 AND (status IS NULL OR status = 'active') ORDER BY id DESC LIMIT 50",
+            "SELECT id, memory_type, content, importance_score FROM companion_memories WHERE user_id = $1 ORDER BY id DESC LIMIT 50",
         )
         .bind(user_id)
         .fetch_all(pool)
@@ -88,10 +87,10 @@ impl MemoryManager {
             .into_iter()
             .filter_map(|r| {
                 let id: i64 = r.try_get("id").ok()?;
-                let cat_raw: String = r.try_get("category").unwrap_or_else(|_| "personal_facts".into());
+                let cat_raw: String = r.try_get("memory_type").unwrap_or_else(|_| "personal_facts".into());
                 let content: String = r.try_get("content").ok()?;
-                let importance: f64 = r.try_get("importance").unwrap_or(0.5);
-                let confidence: f64 = r.try_get("confidence").unwrap_or(0.7);
+                let importance: f64 = r.try_get("importance_score").unwrap_or(0.5);
+                let confidence: f64 = 0.75;
                 let category = match cat_raw.as_str() {
                     "active_goals" => MemoryCategory::ActiveGoals,
                     "preferences" => MemoryCategory::Preferences,

@@ -36,10 +36,14 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn start_session(State(state): State<AppState>, user: AuthUser) -> Result<impl IntoResponse, AppError> {
-    sqlx::query("INSERT INTO sessions (user_id, session_status, created_at) VALUES ($1, 'active', CURRENT_TIMESTAMP)")
-        .bind(user.user_id)
-        .execute(&state.db)
-        .await?;
+    let sess_token = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO sessions (user_id, session_token, session_status, started_at) VALUES ($1, $2, 'active', CURRENT_TIMESTAMP)",
+    )
+    .bind(user.user_id)
+    .bind(&sess_token)
+    .execute(&state.db)
+    .await?;
 
     let row = sqlx::query("SELECT id FROM sessions WHERE user_id = $1 ORDER BY id DESC LIMIT 1")
         .bind(user.user_id)
@@ -96,12 +100,17 @@ async fn send_message(
         return Ok(Sse::new(stream).keep_alive(KeepAlive::default()));
     }
 
-    // 3. Persist user message
+    // 3. Persist user message (encrypted at rest via AES-256-GCM)
+    let enc_user_msg = mythri_security::encryption::encrypt_field(
+        &raw_msg,
+        "v1",
+        &state.config.secret_key,
+    );
     let _ = sqlx::query(
         "INSERT INTO messages (session_id, role, content, created_at) VALUES ($1, 'user', $2, CURRENT_TIMESTAMP)",
     )
     .bind(payload.session_id)
-    .bind(&raw_msg)
+    .bind(&enc_user_msg)
     .execute(&state.db)
     .await;
 
@@ -164,9 +173,11 @@ async fn send_message(
         role: "system".into(),
         content: system_prompt,
     }];
+    let secret_key = state.config.secret_key.clone();
     for r in hist_rows.into_iter().rev() {
         let role: String = r.try_get("role").unwrap_or_else(|_| "user".into());
-        let content: String = r.try_get("content").unwrap_or_default();
+        let raw_content: String = r.try_get("content").unwrap_or_default();
+        let content = mythri_security::encryption::decrypt_field(&raw_content, &secret_key);
         messages.push(ChatMessage { role, content });
     }
 
@@ -186,6 +197,7 @@ async fn send_message(
 
     let db = state.db.clone();
     let sid = payload.session_id;
+    let enc_secret = state.config.secret_key.clone();
     let full_response = std::sync::Arc::new(tokio::sync::Mutex::new(String::new()));
     let full_ref = full_response.clone();
 
@@ -208,11 +220,12 @@ async fn send_message(
         .chain(futures::stream::once(async move {
             let text = full_response.lock().await.clone();
             if !text.is_empty() {
+                let enc_text = mythri_security::encryption::encrypt_field(&text, "v1", &enc_secret);
                 let _ = sqlx::query(
                     "INSERT INTO messages (session_id, role, content, created_at) VALUES ($1, 'assistant', $2, CURRENT_TIMESTAMP)",
                 )
                 .bind(sid)
-                .bind(&text)
+                .bind(&enc_text)
                 .execute(&db)
                 .await;
             }
@@ -223,7 +236,7 @@ async fn send_message(
 }
 
 async fn get_history(State(state): State<AppState>, user: AuthUser) -> Result<impl IntoResponse, AppError> {
-    let rows = sqlx::query("SELECT id, session_status, dominant_emotion, created_at FROM sessions WHERE user_id = $1 ORDER BY id DESC LIMIT 50")
+    let rows = sqlx::query("SELECT id, session_status, dominant_emotion, started_at FROM sessions WHERE user_id = $1 ORDER BY id DESC LIMIT 50")
         .bind(user.user_id)
         .fetch_all(&state.db)
         .await?;
@@ -269,10 +282,12 @@ async fn get_session(
     let transcript: Vec<Value> = msgs
         .into_iter()
         .map(|m| {
+            let raw: String = m.try_get("content").unwrap_or_default();
+            let decrypted = mythri_security::encryption::decrypt_field(&raw, &state.config.secret_key);
             json!({
                 "id": m.try_get::<i64, _>("id").unwrap_or(0),
                 "role": m.try_get::<String, _>("role").unwrap_or_default(),
-                "content": m.try_get::<String, _>("content").unwrap_or_default()
+                "content": decrypted
             })
         })
         .collect();
