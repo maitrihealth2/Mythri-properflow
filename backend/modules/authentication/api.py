@@ -47,16 +47,38 @@ def check_needs_onboarding(db: Session, user_id: int) -> bool:
     print(f"[ONBOARDING] User {user_id}: onboarding.is_completed={onboarding.is_completed} -> needs_onboarding={needs}")
     return needs
 
+_AUTH_CACHE_TTL_SECONDS = 30.0
+_AUTH_USER_CACHE: dict[int, tuple[float, User]] = {}
+
+
+def invalidate_auth_user_cache(user_id: int | None = None) -> None:
+    if user_id is None:
+        _AUTH_USER_CACHE.clear()
+    else:
+        _AUTH_USER_CACHE.pop(user_id, None)
+
+
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer),
     db: Session = Depends(get_db)
 ) -> User:
+    import time
     payload = decode_token(credentials.credentials, expected_type="access")
     if not payload:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
-    user = db.query(User).filter(User.id == payload.get("user_id")).first()
-    if not user:
-        raise HTTPException(status_code=401, detail="User not found")
+    user_id = payload.get("user_id")
+    now = time.monotonic()
+    cached = _AUTH_USER_CACHE.get(user_id) if user_id is not None else None
+    if cached and cached[0] > now:
+        user = cached[1]
+    else:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        # Eagerly materialize scalar columns before detaching for short-TTL cache
+        _ = (user.id, user.username, user.email, user.is_active, user.waitlist_status, user.preferred_language, user.waitlist_number)
+        db.expunge(user)
+        _AUTH_USER_CACHE[user.id] = (now + _AUTH_CACHE_TTL_SECONDS, user)
     if not user.is_active:
         raise HTTPException(status_code=403, detail="You are not allowed to access right now")
     return user

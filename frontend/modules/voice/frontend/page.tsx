@@ -754,11 +754,11 @@ export default function VoiceModePage() {
       <div className={`bg-gradient-voice h-[100dvh] flex flex-col items-center justify-between overflow-hidden fixed inset-0 state-${convState} bg-[#FFFDF9] dark:bg-[#0a080c]`}>
         {/* Base background image matching Chat Page */}
         <div
-          className="absolute inset-0 bg-cover bg-center bg-no-repeat bg-[url('/images/chat-sanctuary-bg.png')] opacity-45 dark:opacity-30 transition-opacity duration-1000 z-0 pointer-events-none"
+          className="absolute inset-0 bg-cover bg-center bg-no-repeat bg-[url('/mythri_gradient_bg.jpg')] dark:bg-[url('/mythri_gradient_bg_dark_v2.jpg')] transition-opacity duration-1000 z-0 pointer-events-none"
         />
 
         {/* Semi-transparent overlay to ensure text and aura readability */}
-        <div className="absolute inset-0 bg-[#FFFDF9]/55 dark:bg-[#0a080c]/70 z-0 pointer-events-none" />
+        <div className="absolute inset-0 bg-white/40 dark:bg-black/10 z-0 pointer-events-none" />
 
         {/* Base gradient (softened to let the image peek through) */}
         <div className="absolute inset-0 bg-gradient-to-br from-[#F3EDE3]/45 via-[#EAE0D2]/35 to-[#DFD3C4]/45 dark:from-[#1D1713]/40 dark:via-transparent dark:to-[#29211B]/45 z-0 pointer-events-none" />

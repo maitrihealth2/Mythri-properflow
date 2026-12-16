@@ -107,11 +107,11 @@ const AmbientBackground = ({ isAiActive }: { isAiActive: boolean }) => {
     <div className="fixed inset-0 overflow-hidden pointer-events-none z-0 bg-[#FFFDF9] dark:bg-[#0a080c]">
       {/* Base image */}
       <div
-        className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-1000 bg-[url('/images/chat-bg-light.png')] dark:bg-[url('/images/chat-bg-dark.png')]"
+        className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-1000 bg-[url('/mythri_gradient_bg.jpg')] dark:bg-[url('/mythri_gradient_bg_dark_v2.jpg')]"
       />
       
-      {/* Subtle readability scrim */}
-      <div className="absolute inset-0 bg-[#F3EDE3]/20 dark:bg-[#0E0B10]/25" />
+      {/* Semi-transparent overlay to ensure text readability */}
+      <div className="absolute inset-0 bg-white/40 dark:bg-black/10" />
       
       {/* Swirling Layer 1 - Muted Plum */}
       <motion.div
@@ -716,7 +716,23 @@ export default function ConsultationPage() {
         }
       }
 
-      const remaining = fullContent.slice(processedChars).trim()
+      // Flush any trailing NDJSON line that didn't end with '\n'
+      if (ndjsonBuffer.trim()) {
+        try {
+          const data = JSON.parse(ndjsonBuffer.trim())
+          if (data.type === 'initial_metadata' || data.type === 'metadata') {
+            metadataObj = { ...metadataObj, ...data }
+          } else if (data.type === 'chunk') {
+            fullContent += data.text
+          }
+        } catch (_) {}
+      }
+
+      const authoritativeText =
+        metadataObj?.full_text && metadataObj.full_text.length > fullContent.length
+          ? metadataObj.full_text
+          : fullContent
+      const remaining = authoritativeText.slice(processedChars).trim()
       let finalExerciseTrigger = metadataObj?.exercise_state !== 'idle' ? metadataObj?.exercise_type : undefined
       
       if (metadataObj?.full_text) {
@@ -738,16 +754,41 @@ export default function ConsultationPage() {
       }
 
       if (remaining) {
-        setBubbleQueue(prev => [...prev, { content: remaining, ...responseMeta }])
+        const remainingParts = remaining
+          .split(/\n{2,}/)
+          .map((part: string) => part.trim())
+          .filter(Boolean)
+        const queued = remainingParts.map((part: string, idx: number) =>
+          idx === remainingParts.length - 1
+            ? { content: part, ...responseMeta }
+            : { content: part, timestamp: getFormattedTime() }
+        )
+        setBubbleQueue(prev => [...prev, ...queued])
       } else if (processedChars > 0) {
+        let updatedQueue = false
         setBubbleQueue(prev => {
           if (prev.length > 0) {
+            updatedQueue = true
             const updated = [...prev]
             updated[updated.length - 1] = { ...updated[updated.length - 1], ...responseMeta }
             return updated
           }
           return prev
         })
+        if (!updatedQueue) {
+          setActiveBubble(prev => {
+            if (prev) return { ...prev, ...responseMeta }
+            setMessages(msgs => {
+              if (msgs.length === 0) return msgs
+              const last = msgs[msgs.length - 1]
+              if (last.role !== 'assistant') return msgs
+              const copy = [...msgs]
+              copy[copy.length - 1] = { ...last, ...responseMeta }
+              return copy
+            })
+            return prev
+          })
+        }
       }
 
       sessionStorage.removeItem('mb_chat_draft')

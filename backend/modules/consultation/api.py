@@ -1,4 +1,5 @@
 import uuid
+import time
 import asyncio
 import re
 from datetime import datetime
@@ -89,28 +90,36 @@ async def start_session(
 
     # ── Background check: Auto-summarize previous session if it closed without explicit end ──
     if not is_first:
-        def _check_prior_session():
-            from core.database.models import SessionLocal, Session as DBSess, SessionSummary as DSS, Message as DBM
-            with SessionLocal() as sdb:
-                prior_sessions = sdb.query(DBSess).filter(
-                    DBSess.user_id == current_user.id,
-                    DBSess.id != session_id
-                ).order_by(DBSess.started_at.desc()).limit(3).all()
-                for ps in prior_sessions:
-                    has_sum = sdb.query(DSS).filter(DSS.session_id == ps.id).first() is not None
-                    if not has_sum:
-                        mcount = sdb.query(DBM).filter(DBM.session_id == ps.id).count()
-                        if mcount >= 2:
-                            return ps.id
-                return None
-        try:
-            prior_unsum_id = await asyncio.to_thread(_check_prior_session)
-            if prior_unsum_id:
-                from modules.memory.incremental_updater import update_living_context
-                asyncio.create_task(generate_session_summary(prior_unsum_id, current_user.id))
-                asyncio.create_task(update_living_context(current_user.id, prior_unsum_id))
-        except Exception as bg_sum_err:
-            print(f"[StartSession] Prior session summary check note: {bg_sum_err}")
+        async def _bg_check_prior_session():
+            def _check_prior_session():
+                from sqlalchemy import func
+                from core.database.models import SessionLocal, Session as DBSess, SessionSummary as DSS, Message as DBM
+                with SessionLocal() as sdb:
+                    row = (
+                        sdb.query(DBSess.id)
+                        .outerjoin(DSS, DSS.session_id == DBSess.id)
+                        .join(DBM, DBM.session_id == DBSess.id)
+                        .filter(
+                            DBSess.user_id == current_user.id,
+                            DBSess.id != session_id,
+                            DSS.id.is_(None),
+                        )
+                        .group_by(DBSess.id, DBSess.started_at)
+                        .having(func.count(DBM.id) >= 2)
+                        .order_by(DBSess.started_at.desc())
+                        .first()
+                    )
+                    return row[0] if row else None
+            try:
+                prior_unsum_id = await asyncio.to_thread(_check_prior_session)
+                if prior_unsum_id:
+                    from modules.memory.incremental_updater import update_living_context
+                    asyncio.create_task(generate_session_summary(prior_unsum_id, current_user.id))
+                    asyncio.create_task(update_living_context(current_user.id, prior_unsum_id))
+            except Exception as bg_sum_err:
+                print(f"[StartSession] Prior session summary check note: {bg_sum_err}")
+
+        asyncio.create_task(_bg_check_prior_session())
 
     # ── Generate Dynamic Personalized Opening Message ────────────────────────
     try:
@@ -186,24 +195,27 @@ You are generating the opening welcome message to {profile.preferred_name} as th
         if not initial_message or not initial_message.strip():
             raise Exception("LLM router returned an empty response")
             
-        def _save_message():
-            ai_msg = Message(session_id=session_id, role="assistant", content=initial_message)
-            db.add(ai_msg)
-            db.commit()
+        def _save_message(msg_text: str):
+            from core.database.models import SessionLocal
+            with SessionLocal() as mdb:
+                ai_msg = Message(session_id=session_id, role="assistant", content=msg_text)
+                mdb.add(ai_msg)
+                mdb.commit()
 
-            
-        await asyncio.to_thread(_save_message)
+        asyncio.create_task(asyncio.to_thread(_save_message, initial_message))
 
     except Exception as e:
         print(f"[PERSONALIZED_GREETING_ERROR] {e}")
         initial_message = f"Welcome back, {current_user.username}. Good to see you today."
-        
-        def _save_fallback():
-            ai_msg = Message(session_id=session_id, role="assistant", content=initial_message)
-            db.add(ai_msg)
-            db.commit()
-            
-        await asyncio.to_thread(_save_fallback)
+
+        def _save_fallback(msg_text: str):
+            from core.database.models import SessionLocal
+            with SessionLocal() as mdb:
+                ai_msg = Message(session_id=session_id, role="assistant", content=msg_text)
+                mdb.add(ai_msg)
+                mdb.commit()
+
+        asyncio.create_task(asyncio.to_thread(_save_fallback, initial_message))
 
     return StartSessionResponse(
         session_id=token,
@@ -779,6 +791,7 @@ async def send_message(
                 memory_usage_mode = memory_usage_mode,
                 history_limit     = history_limit_for(turn_complexity),
                 compact_context   = compact_context,
+                user_name         = (unified_profile.preferred_name if unified_profile and unified_profile.preferred_name else current_user.username) or "",
             ):
                 if first_token:
                     t_first_token = time.time()
@@ -975,31 +988,49 @@ def get_history(
              "channel": s.channel} for s in sessions]
 
 
+_DASHBOARD_STATS_TTL_SECONDS = 15.0
+_DASHBOARD_STATS_CACHE: dict[int, tuple[float, dict]] = {}
+
+
 @router.get("/dashboard_stats/overview")
 def get_dashboard_stats(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    from sqlalchemy import func
+    from sqlalchemy import func, select
     from core.database.models import UserJournal
 
-    total_sessions  = db.query(func.count(DBSession.id)).filter(DBSession.user_id == current_user.id).scalar() or 0
-    journal_entries = db.query(func.count(UserJournal.id)).filter(UserJournal.user_id == current_user.id).scalar() or 0
+    now = time.monotonic()
+    cached = _DASHBOARD_STATS_CACHE.get(current_user.id)
+    if cached and cached[0] > now:
+        return cached[1]
+
+    sessions_sq = select(func.count(DBSession.id)).where(DBSession.user_id == current_user.id).scalar_subquery()
+    journals_sq = select(func.count(UserJournal.id)).where(UserJournal.user_id == current_user.id).scalar_subquery()
+    emotion_sq = (
+        select(MessageEmotion.emotion_label)
+        .select_from(MessageEmotion)
+        .join(Message, MessageEmotion.message_id == Message.id)
+        .join(DBSession, Message.session_id == DBSession.id)
+        .where(DBSession.user_id == current_user.id, Message.role == "user")
+        .order_by(MessageEmotion.created_at.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    row = db.execute(select(sessions_sq, journals_sq, emotion_sq)).first()
+    total_sessions = int((row[0] if row else 0) or 0)
+    journal_entries = int((row[1] if row else 0) or 0)
+    raw_emotion = row[2] if row else None
     mindful_minutes = (total_sessions * 15) + (journal_entries * 5)
 
-    latest_emotion = db.query(MessageEmotion).join(MessageEmotion.message).join(Message.session).filter(
-        DBSession.user_id == current_user.id,
-        Message.role == "user"
-    ).order_by(MessageEmotion.created_at.desc()).first()
-
-    current_mood = latest_emotion.emotion_label.capitalize() if latest_emotion else "Calm"
+    current_mood = raw_emotion.capitalize() if raw_emotion else "Calm"
     mood_emojis  = {
         "Joy": "😊", "Calm": "😌", "Sadness": "😔", "Anger": "😠", "Fear": "😨",
         "Disgust": "🤢", "Surprise": "😲", "Neutral": "😐"
     }
     mood_emoji = mood_emojis.get(current_mood, "😌")
 
-    return {
+    result = {
         "total_sessions":     total_sessions,
         "journal_entries":    journal_entries,
         "mindful_minutes":    mindful_minutes,
@@ -1012,6 +1043,8 @@ def get_dashboard_stats(
             "prompt": "Where can you allow yourself to be softer today?",
         },
     }
+    _DASHBOARD_STATS_CACHE[current_user.id] = (now + _DASHBOARD_STATS_TTL_SECONDS, result)
+    return result
 
 
 @router.get("/{session_id}")

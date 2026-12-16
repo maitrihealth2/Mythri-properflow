@@ -284,6 +284,7 @@ async def stream_chat_with_mythri(
     max_tokens: int = 1024,
     history_limit: int = 20,
     compact_context: str = "",
+    user_name: str = "",
 ):
     """
     Stream Mythri's conversational response.
@@ -300,6 +301,17 @@ async def stream_chat_with_mythri(
 
     # ── System: compact static identity + turn-specific directives only ──────
     system_parts = [CONVERSATIONAL_SYSTEM_PROMPT]
+
+    clean_user_name = (user_name or "").strip()
+    if clean_user_name and clean_user_name.lower() != "mythri":
+        system_parts.append(
+            f"IDENTITY ANCHOR: The user's name is {clean_user_name}. Your own name is Mythri. "
+            f"Address the user as {clean_user_name} if using a name — NEVER call them 'Mythri'."
+        )
+    else:
+        system_parts.append(
+            "IDENTITY ANCHOR: Your own name is Mythri. NEVER call the user 'Mythri'."
+        )
 
     # Crisis — overrides everything, must be first conditional
     if is_crisis:
