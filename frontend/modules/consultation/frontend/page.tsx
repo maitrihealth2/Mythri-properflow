@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation'
 import api, { startSession, sendMessage, getTranscript, logout, getProfile, getInMemoryToken, getWsTicket, getActiveApiUrl, getWebSocketUrl, fetchWithFailover, getFeedbackMode, refreshToken } from '@/core/api'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
 import ExerciseOverlay from '@/shared/components/ExerciseOverlay'
-import ThemeToggle from '@/shared/components/ThemeToggle'
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
 import { motion } from 'framer-motion'
 import PersonaOverlay from '@/shared/components/PersonaOverlay'
@@ -108,14 +107,11 @@ const AmbientBackground = ({ isAiActive }: { isAiActive: boolean }) => {
     <div className="fixed inset-0 overflow-hidden pointer-events-none z-0 bg-[#FFFDF9] dark:bg-[#0a080c]">
       {/* Base image */}
       <div
-        className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-1000 bg-[url('/mythri_gradient_bg.jpg')] dark:bg-[url('/mythri_gradient_bg_dark_v2.jpg')]"
+        className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-1000 bg-[url('/images/chat-bg-light.png')] dark:bg-[url('/images/chat-bg-dark.png')]"
       />
       
-      {/* Semi-transparent overlay to ensure text readability */}
-      <div className="absolute inset-0 bg-white/40 dark:bg-black/10" />
-      
-      {/* Base gradient (softened to let the image peek through) */}
-      <div className="absolute inset-0 bg-gradient-to-br from-[#FFFDF9]/60 via-[#FDF5F2]/50 to-[#F5E6E1]/60 dark:from-[#141218]/20 dark:via-transparent dark:to-[#221A21]/20" />
+      {/* Subtle readability scrim */}
+      <div className="absolute inset-0 bg-[#F3EDE3]/20 dark:bg-[#0E0B10]/25" />
       
       {/* Swirling Layer 1 - Muted Plum */}
       <motion.div
@@ -794,6 +790,7 @@ export default function ConsultationPage() {
   const changeLanguage = (lang: string) => {
     setLanguage(lang)
     localStorage.setItem('mb_language', lang)
+    window.dispatchEvent(new Event('mb_language_changed'))
     setLangMenuOpen(false)
     const target = LANGUAGES.find(l => l.code === lang)
     if (target) {
@@ -878,7 +875,7 @@ export default function ConsultationPage() {
         }`}
       >
         <div className="bg-[#322119] dark:bg-[#1E1B22] text-[#FAF6F0] px-3.5 py-1.5 rounded-full shadow-md flex items-center gap-1.5 border border-[#E3D8CC]/30 text-[11.5px] font-medium backdrop-blur-md">
-          <span className="material-symbols-outlined text-[15px] text-[#78B39B]">check_circle</span>
+          <span className="material-symbols-outlined text-[#78B39B] leading-none" style={{ fontSize: '15px' }}>check_circle</span>
           <span>{langToast}</span>
         </div>
       </div>
@@ -886,45 +883,30 @@ export default function ConsultationPage() {
       {/* ── Left Sidebar Navigation Rail ── */}
       <SanctuaryNavRail variant="adaptive" />
 
-      {/* ── Top-Left Floating Controls ── */}
-      <div className="fixed top-3.5 sm:top-5 left-3 sm:left-6 z-40 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
-        <button
-          onClick={() => handleExitNavigation('/home')}
-          className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center bg-white/85 dark:bg-[#1E1B22]/85 backdrop-blur-md shadow-xs border border-[#E3D8CC]/80 dark:border-white/10 text-[#322119] dark:text-white/90 hover:scale-105 active:scale-95 transition-all"
-          title="Return to Sanctuary"
-        >
-          <span className="material-symbols-outlined text-[18px]">arrow_back</span>
-        </button>
-        <div className="h-8 sm:h-9 px-3 rounded-full bg-white/85 dark:bg-[#1E1B22]/85 backdrop-blur-md shadow-xs border border-[#E3D8CC]/80 dark:border-white/10 flex items-center gap-1.5 select-none">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#78B39B] animate-pulse" />
-          <span className="font-serif text-[14px] sm:text-[15px] font-medium tracking-tight text-[#322119] dark:text-white/90">Mythri</span>
-        </div>
-      </div>
-
       {/* ── Top-Right Floating Controls ── */}
-      <div className="fixed top-3.5 sm:top-5 right-3 sm:right-6 z-40 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
-        <div className="h-8 sm:h-9 px-1.5 rounded-full bg-white/85 dark:bg-[#1E1B22]/85 backdrop-blur-md shadow-xs border border-[#E3D8CC]/80 dark:border-white/10 flex items-center gap-0.5 sm:gap-1">
-          <ThemeToggle />
-          
+      <div className="fixed top-3.5 sm:top-5 right-3 sm:right-6 z-40 pointer-events-none">
+        <div className="relative flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
           {/* Compact Language Selector Button */}
-          <button
-            onClick={() => setLangMenuOpen(!langMenuOpen)}
-            title="Sanctuary Language"
-            className={`h-7 px-2 rounded-full flex items-center gap-1 transition-all duration-150 select-none ${
-              langMenuOpen
-                ? 'bg-[#322119] text-[#FAF6EE] shadow-xs dark:bg-white dark:text-[#322119]'
-                : 'text-[#322119] dark:text-white/90 hover:bg-black/5 dark:hover:bg-white/10'
-            }`}
+        <button
+          onClick={() => setLangMenuOpen(!langMenuOpen)}
+          title="Sanctuary Language"
+          className={`h-9 px-3.5 rounded-full backdrop-blur-md shadow-xs border flex items-center justify-center gap-1.5 transition-all duration-150 select-none cursor-pointer ${
+            langMenuOpen
+              ? 'bg-[#322119] text-[#FAF6EE] border-[#322119] dark:bg-white dark:text-[#322119] dark:border-white'
+              : 'bg-white/85 dark:bg-[#1E1B22]/85 border-[#E3D8CC]/80 dark:border-white/10 text-[#322119] dark:text-white/90 hover:bg-white dark:hover:bg-[#1E1B22]'
+          }`}
+        >
+          <span className="material-symbols-outlined leading-none" style={{ fontSize: '16px' }}>translate</span>
+          <span className="text-[11px] font-bold tracking-wider uppercase leading-none">
+            {language.split('-')[0]}
+          </span>
+          <span
+            className={`material-symbols-outlined leading-none transition-transform duration-200 ${langMenuOpen ? 'rotate-180' : ''}`}
+            style={{ fontSize: '15px' }}
           >
-            <span className="material-symbols-outlined text-[15px]">translate</span>
-            <span className="text-[10.5px] font-bold tracking-wider uppercase">
-              {language.split('-')[0]}
-            </span>
-            <span className={`material-symbols-outlined text-[13px] transition-transform duration-200 ${langMenuOpen ? 'rotate-180' : ''}`}>
-              expand_more
-            </span>
-          </button>
-        </div>
+            expand_more
+          </span>
+        </button>
 
         {/* ── Compact Language Dropdown Menu ── */}
         <div
@@ -953,22 +935,23 @@ export default function ConsultationPage() {
                     <span>{lang.name}</span>
                   </span>
                   {isSelected && (
-                    <span className="material-symbols-outlined text-[14px]">check</span>
+                    <span className="material-symbols-outlined leading-none" style={{ fontSize: '15px' }}>check</span>
                   )}
                 </button>
               )
             })}
           </div>
         </div>
+        </div>
       </div>
 
-      {/* ── Chat Stream (Editorial Width ~760px) ── */}
+      {/* ── Chat Stream ── */}
       <main
-        className={`flex-1 min-h-0 flex flex-col w-full max-w-[760px] mx-auto px-4 pt-20 pb-24 relative z-10 transition-all duration-700 ${exerciseMode ? 'opacity-30 scale-[0.98] blur-[2px] pointer-events-none' : ''}`}
+        className={`flex-1 min-h-0 flex flex-col w-full max-w-[920px] xl:max-w-[1040px] mx-auto px-4 md:pl-20 md:pr-8 relative z-10 transition-all duration-700 ${exerciseMode ? 'opacity-30 scale-[0.98] blur-[2px] pointer-events-none' : ''}`}
       >
         <div
           ref={scrollContainerRef}
-          className="flex-1 overflow-y-auto py-2 flex flex-col gap-3 hide-scrollbar pr-1"
+          className="flex-1 overflow-y-auto pt-20 pb-28 flex flex-col gap-3 hide-scrollbar pr-1"
           onClick={() => { setLangMenuOpen(false) }}
         >
           {/* Subtle date harbor marker */}
@@ -984,7 +967,7 @@ export default function ConsultationPage() {
             return (
               <div
                 key={i}
-                className={`flex flex-col ${m.role === 'user' ? 'items-end self-end max-w-[82%] sm:max-w-[70%] md:max-w-[56%]' : 'items-start self-start max-w-[86%] sm:max-w-[76%] md:max-w-[64%]'} ${m.is_new ? (m.role === 'user' ? 'animate-msg-enter-user' : 'animate-msg-enter-ai') : ''}`}
+                className={`flex flex-col ${m.role === 'user' ? 'items-end self-end max-w-[85%] sm:max-w-[75%] lg:max-w-[68%]' : 'items-start self-start max-w-[85%] sm:max-w-[75%] lg:max-w-[68%]'} ${m.is_new ? (m.role === 'user' ? 'animate-msg-enter-user' : 'animate-msg-enter-ai') : ''}`}
               >
                 {showLabel && m.role === 'assistant' && (
                   <span className="text-[11.5px] font-medium text-[#7A6C62] dark:text-[#A89D96] mb-1 ml-2 select-none">
@@ -1015,7 +998,7 @@ export default function ConsultationPage() {
                     {m.is_last_in_group && m.is_crisis && m.helplines && m.helplines.length > 0 && (
                       <div className="mt-1 p-3.5 bg-error-container/80 backdrop-blur-sm border border-error/20 rounded-xl text-xs">
                         <span className="text-error block mb-1 font-bold flex items-center gap-1.5">
-                          <span className="material-symbols-outlined text-[15px]">emergency</span> Helpline Information
+                          <span className="material-symbols-outlined leading-none" style={{ fontSize: '16px' }}>emergency</span> Helpline Information
                         </span>
                         <ul className="list-disc pl-4 space-y-0.5 text-on-error-container">
                           {m.helplines.map((h, hi) => <li key={hi}>{h}</li>)}
@@ -1025,7 +1008,7 @@ export default function ConsultationPage() {
                     {/* RAG badge — only on last bubble of group */}
                     {m.is_last_in_group && m.rag_used && (
                       <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#8B6250] dark:text-[#CBB8A9] bg-white/60 dark:bg-white/10 px-2.5 py-0.5 rounded-full w-fit border border-[#E3D8CC]/50 dark:border-white/10 shadow-xs">
-                        <span className="material-symbols-outlined text-[12px]">library_books</span>
+                        <span className="material-symbols-outlined leading-none" style={{ fontSize: '13px' }}>library_books</span>
                         <span>Sanctuary Library Referenced</span>
                       </div>
                     )}
@@ -1037,7 +1020,7 @@ export default function ConsultationPage() {
 
           {/* ── Active bubble (Word-by-word streaming generation) ── */}
           {activeBubble && (
-            <div className="flex flex-col items-start self-start max-w-[86%] sm:max-w-[76%] md:max-w-[64%] animate-msg-enter-ai">
+            <div className="flex flex-col items-start self-start max-w-[85%] sm:max-w-[75%] lg:max-w-[68%] animate-msg-enter-ai">
               {showMythriLabelOnActive && (
                 <span className="text-[11.5px] font-medium text-[#7A6C62] dark:text-[#A89D96] mb-1 ml-2 select-none">Mythri</span>
               )}
@@ -1063,9 +1046,9 @@ export default function ConsultationPage() {
       </main>
 
       {/* ── Floating Input Composer (No Footer Div) ── */}
-      <div className={`fixed bottom-4 sm:bottom-6 inset-x-0 z-40 flex justify-center px-4 pointer-events-none transition-all duration-700 ${exerciseMode ? 'opacity-30 pointer-events-none' : ''}`}>
-        <div className="w-full max-w-[760px] pointer-events-auto">
-          <div className="relative flex items-center gap-2 bg-white/95 dark:bg-[#1E1B22]/95 backdrop-blur-md rounded-full shadow-[0_8px_30px_rgba(45,30,20,0.08)] border border-[#E3D8CC]/80 dark:border-white/10 p-1.5 pl-4 sm:pl-5 transition-all focus-within:shadow-[0_8px_32px_rgba(45,30,20,0.14)] focus-within:border-[#8B6250]/50">
+      <div className={`fixed bottom-4 sm:bottom-6 inset-x-0 z-40 flex justify-center px-4 md:pl-20 md:pr-8 pointer-events-none transition-all duration-700 ${exerciseMode ? 'opacity-30 pointer-events-none' : ''}`}>
+        <div className="w-full max-w-[680px] mx-auto">
+          <div className="pointer-events-auto relative flex items-center gap-2 bg-white/95 dark:bg-[#1E1B22]/95 backdrop-blur-md rounded-full shadow-[0_8px_30px_rgba(45,30,20,0.08)] border border-[#E3D8CC]/80 dark:border-white/10 p-1.5 pl-4 sm:pl-5 transition-all focus-within:shadow-[0_8px_32px_rgba(45,30,20,0.14)] focus-within:border-[#8B6250]/50">
             <textarea
               ref={textareaRef}
               value={input}
@@ -1075,13 +1058,13 @@ export default function ConsultationPage() {
               placeholder={inputPlaceholder}
               rows={1}
             />
-            <div className="flex items-center gap-1.5 pr-1 flex-shrink-0">
+            <div className="flex items-center gap-1.5 pr-0.5 flex-shrink-0">
               <button
                 onClick={() => router.push('/voice-chat')}
                 title="Voice Conversation"
                 className="w-9 h-9 rounded-full flex items-center justify-center text-[#8B6250] hover:bg-[#F1E6D7]/60 dark:hover:bg-white/10 active:scale-95 transition-all"
               >
-                <span className="material-symbols-outlined text-[20px]">mic</span>
+                <span className="material-symbols-outlined leading-none" style={{ fontSize: '19px' }}>mic</span>
               </button>
               <button
                 onClick={() => handleTextSend()}
@@ -1093,7 +1076,7 @@ export default function ConsultationPage() {
                 }`}
                 title="Send message"
               >
-                <span className="material-symbols-outlined text-[19px]">arrow_upward</span>
+                <span className="material-symbols-outlined leading-none" style={{ fontSize: '18px' }}>arrow_upward</span>
               </button>
             </div>
           </div>

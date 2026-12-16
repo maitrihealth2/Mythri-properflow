@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import RadialNav from './RadialNav'
-import ThemeToggle from './ThemeToggle'
 
 const LANGUAGES = [
   { code: 'en-IN', native: 'English' },
@@ -38,7 +37,6 @@ export default function TopNav() {
             className="flex items-center gap-2 cursor-pointer" 
             onClick={() => router.push('/home')}
           >
-            <span className="material-symbols-outlined text-primary text-2xl sm:text-3xl" style={{ fontVariationSettings: "'FILL' 1" }}>spa</span>
             <span className="font-headline text-xl sm:text-2xl font-bold tracking-tight text-on-background">Mythri</span>
           </div>
         </div>
@@ -56,9 +54,6 @@ export default function TopNav() {
               <option key={l.code} value={l.code}>{l.native}</option>
             ))}
           </select>
-
-          {/* Theme Toggle */}
-          <ThemeToggle />
 
           {/* New Chat Button */}
           <button 

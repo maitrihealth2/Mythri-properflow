@@ -1,7 +1,11 @@
 'use client'
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { fetchWithFailover } from '@/core/api'
+import { fetchWithSWR, getCached } from '@/core/moduleCache'
 import { useAuth } from './AuthContext'
+
+const FEATURE_FLAGS_CACHE_KEY = 'features:my-flags'
+const FEATURE_FLAGS_TTL_MS = 30_000
 
 interface FeatureFlagContextType {
   features: string[]
@@ -28,26 +32,49 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
       return
     }
 
+    let cancelled = false
+    const cached = getCached<string[]>(FEATURE_FLAGS_CACHE_KEY, FEATURE_FLAGS_TTL_MS)
+    if (cached !== null) {
+      setFeatures(cached)
+      setLoading(false)
+    }
+
     const fetchFeatures = async () => {
       try {
-        const res = await fetchWithFailover('/api/features/my-flags', {
-          headers: { Authorization: `Bearer ${token}` }
-        }).catch(() => null)
-
-        if (res && res.ok) {
-          const data = await res.json()
-          setFeatures(data.features || [])
-        } else {
-          setFeatures([])
+        const nextFeatures = await fetchWithSWR<string[]>(
+          FEATURE_FLAGS_CACHE_KEY,
+          async () => {
+            const res = await fetchWithFailover('/api/features/my-flags', {
+              headers: { Authorization: `Bearer ${token}` }
+            })
+            if (!res || !res.ok) {
+              throw new Error('Failed to fetch feature flags')
+            }
+            const data = await res.json()
+            return data.features || []
+          },
+          FEATURE_FLAGS_TTL_MS,
+          cached !== null ? { forceRefresh: true } : undefined
+        )
+        if (!cancelled) {
+          setFeatures(nextFeatures)
         }
       } catch (err) {
         console.warn("Feature flags unavailable:", err)
-        setFeatures([])
+        if (!cancelled && cached === null) {
+          setFeatures([])
+        }
       } finally {
-        setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+        }
       }
     }
-    fetchFeatures()
+    void fetchFeatures()
+
+    return () => {
+      cancelled = true
+    }
   }, [token, authLoading])
 
   const hasFeature = (featureName: string) => features.includes(featureName)

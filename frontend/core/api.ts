@@ -116,7 +116,7 @@ export async function refreshToken(): Promise<string | null> {
       // Safely redirect to /login without causing hard-reload loops
       if (typeof window !== 'undefined') {
         const path = window.location.pathname;
-        const isPublicPage = path === '/' || path === '/landing' || path === '/login' || path === '/waitlist' || path.startsWith('/login');
+        const isPublicPage = path === '/' || path === '/landing' || path === '/login' || path === '/waitlist' || path.startsWith('/login') || path.startsWith('/admin');
         if (!isPublicPage) {
           window.location.replace('/login');
         }
@@ -165,6 +165,13 @@ api.interceptors.response.use(
     }
     
     const isNonRefreshPath = NON_REFRESH_PATHS.some(path => originalRequest?.url?.includes(path));
+
+    if (error.response?.status === 401 && originalRequest && originalRequest.url?.includes('/api/admin/')) {
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('mb_admin_token');
+      }
+      return Promise.reject(error);
+    }
 
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isNonRefreshPath) {
       if (typeof window !== 'undefined') {
@@ -541,7 +548,13 @@ export function safeLogError(prefix: string, err: any): void {
   // NEVER log err.config.data or err.config.headers as they may contain passwords or tokens
   const safeMsg = status ? `[${status}] ${message}` : message;
   const safeUrl = url ? `(endpoint: ${url.split('?')[0]})` : '';
-  console.error(`${prefix} ${safeMsg} ${safeUrl}`.trim());
+  const logLine = `${prefix} ${safeMsg} ${safeUrl}`.trim();
+  // Use console.warn for expected 4xx client errors so Next.js dev overlay does not block the UI
+  if (status && status >= 400 && status < 500) {
+    console.warn(logLine);
+  } else {
+    console.error(logLine);
+  }
 }
 
 export const completeWaitlist = async (data: {

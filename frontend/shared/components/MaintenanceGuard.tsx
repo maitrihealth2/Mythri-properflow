@@ -3,6 +3,10 @@
 import React, { useEffect, useState, useMemo } from 'react'
 import { usePathname } from 'next/navigation'
 import { getMaintenanceStatus, MaintenanceStatus } from '@/core/api'
+import { fetchWithSWR, getCached } from '@/core/moduleCache'
+
+const MAINTENANCE_CACHE_KEY = 'maintenance:status'
+const MAINTENANCE_TTL_MS = 30_000
 
 interface TimeLeft {
   days: number
@@ -21,9 +25,14 @@ export function MaintenanceGuard({ children }: { children: React.ReactNode }) {
   // Always allow admin route to manage settings
   const isAdminRoute = pathname?.startsWith('/admin')
 
-  const fetchStatus = async () => {
+  const fetchStatus = async (forceRefresh = false) => {
     try {
-      const status = await getMaintenanceStatus()
+      const status = await fetchWithSWR<MaintenanceStatus>(
+        MAINTENANCE_CACHE_KEY,
+        getMaintenanceStatus,
+        MAINTENANCE_TTL_MS,
+        forceRefresh ? { forceRefresh: true } : undefined
+      )
       setMaintenance(status)
     } catch {
       // Silent failover during server restart or temporary offline
@@ -32,10 +41,20 @@ export function MaintenanceGuard({ children }: { children: React.ReactNode }) {
     }
   }
 
-  // Initial fetch and periodic polling
+  // Immediate cache hydration + silent background refresh + periodic polling
   useEffect(() => {
-    fetchStatus()
-    const interval = setInterval(fetchStatus, 15000) // Poll every 15s
+    const cached = getCached<MaintenanceStatus>(MAINTENANCE_CACHE_KEY, MAINTENANCE_TTL_MS)
+    if (cached !== null) {
+      setMaintenance(cached)
+      setLoading(false)
+    }
+
+    void fetchStatus(cached !== null)
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void fetchStatus(true)
+      }
+    }, 120_000) // Poll every 120s when tab is visible
     return () => clearInterval(interval)
   }, [])
 
@@ -68,7 +87,7 @@ export function MaintenanceGuard({ children }: { children: React.ReactNode }) {
   // If timer ended while viewing, refresh status immediately
   useEffect(() => {
     if (maintenance?.enabled && maintenance.ends_at && timeLeft.totalSeconds <= 0 && !loading) {
-      fetchStatus()
+      void fetchStatus(true)
     }
   }, [timeLeft.totalSeconds, maintenance?.enabled, maintenance?.ends_at, loading])
 

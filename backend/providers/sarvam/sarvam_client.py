@@ -172,29 +172,38 @@ async def close_sarvam_client():
         _http_client = None
 
 
+_LANGUAGE_NAMES = {
+    "hi-IN": "HINDI (Devanagari script)",
+    "hi": "HINDI (Devanagari script)",
+    "te-IN": "TELUGU (Telugu script)",
+    "te": "TELUGU (Telugu script)",
+    "ta-IN": "TAMIL (Tamil script)",
+    "ta": "TAMIL (Tamil script)",
+    "kn-IN": "KANNADA (Kannada script)",
+    "kn": "KANNADA (Kannada script)",
+    "mr-IN": "MARATHI (Devanagari script)",
+    "mr": "MARATHI (Devanagari script)",
+    "bn-IN": "BENGALI (Bengali script)",
+    "bn": "BENGALI (Bengali script)",
+    "gu-IN": "GUJARATI (Gujarati script)",
+    "gu": "GUJARATI (Gujarati script)",
+    "ml-IN": "MALAYALAM (Malayalam script)",
+    "ml": "MALAYALAM (Malayalam script)",
+    "pa-IN": "PUNJABI (Gurmukhi script)",
+    "pa": "PUNJABI (Gurmukhi script)",
+}
+
+
 def _build_language_lock(language: str, language_prompt: str) -> str:
     if language_prompt:
         return language_prompt
     code = (language or "en-IN").strip()
-    if code in ["hi-IN", "hi"]:
-        return "CRITICAL LANGUAGE LOCK: You MUST write your entire response in HINDI script (Devanagari). Do not use English."
-    elif code in ["te-IN", "te"]:
-        return "CRITICAL LANGUAGE LOCK: You MUST write your entire response in TELUGU script. Do not use English."
-    elif code in ["ta-IN", "ta"]:
-        return "CRITICAL LANGUAGE LOCK: You MUST write your entire response in TAMIL script. Do not use English."
-    elif code in ["kn-IN", "kn"]:
-        return "CRITICAL LANGUAGE LOCK: You MUST write your entire response in KANNADA script. Do not use English."
-    elif code in ["mr-IN", "mr"]:
-        return "CRITICAL LANGUAGE LOCK: You MUST write your entire response in MARATHI script. Do not use English."
-    elif code in ["bn-IN", "bn"]:
-        return "CRITICAL LANGUAGE LOCK: You MUST write your entire response in BENGALI script. Do not use English."
-    elif code in ["gu-IN", "gu"]:
-        return "CRITICAL LANGUAGE LOCK: You MUST write your entire response in GUJARATI script. Do not use English."
-    elif code in ["ml-IN", "ml"]:
-        return "CRITICAL LANGUAGE LOCK: You MUST write your entire response in MALAYALAM script. Do not use English."
-    elif code in ["pa-IN", "pa"]:
-        return "CRITICAL LANGUAGE LOCK: You MUST write your entire response in PUNJABI script. Do not use English."
-    return "CRITICAL LANGUAGE LOCK: Respond in natural, warm English."
+    lang_label = _LANGUAGE_NAMES.get(code, "natural, warm English")
+    return (
+        f"LANGUAGE PREFERENCE: Your default language is {lang_label}. "
+        "However, if the user speaks or writes in a different language or mixes languages in their message, "
+        "naturally match and respond in the language/script they just used."
+    )
 
 
 def _extract_facts_from_memory_block(memory_context: str, active_prompt: str) -> list:

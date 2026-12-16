@@ -144,82 +144,119 @@ async def handle_voice_turn(
     async def voice_stream_generator():
         import json
         import re
-        
+
         # Yield transcript first so UI updates immediately
         yield json.dumps({"type": "transcript", "text": transcript}) + "\n"
-        
-        sentence_buffer = ""
-        emotion_label = "Neutral"
 
-        # Helper to synthesize and yield audio with tag stripping
-        async def process_and_yield_audio(text_chunk):
-            if not text_chunk: return
-            # Strip <EXERCISE>...</EXERCISE> and JSON artifacts so voice never speaks raw JSON/tags
-            clean_text = re.sub(r'<EXERCISE>.*?</EXERCISE>', '', text_chunk, flags=re.DOTALL | re.IGNORECASE)
-            clean_text = re.sub(r'<EXERCISE>.*', '', clean_text, flags=re.DOTALL | re.IGNORECASE)
-            clean_text = re.sub(r'[*#_~`]', '', clean_text)
-            clean_text = clean_text.replace('  ', ' ').strip()
-            if not clean_text or len(clean_text) < 2: return
+        tts_queue: asyncio.Queue = asyncio.Queue()
+        out_queue: asyncio.Queue = asyncio.Queue()
+        emotion_state = {"label": "Neutral"}
+
+        def _clean_tts_text(text_chunk: str) -> str:
+            clean = re.sub(r'<EXERCISE>.*?</EXERCISE>', '', text_chunk, flags=re.DOTALL | re.IGNORECASE)
+            clean = re.sub(r'<EXERCISE>.*', '', clean, flags=re.DOTALL | re.IGNORECASE)
+            clean = re.sub(r'[*#_~`]', '', clean)
+            return clean.replace('  ', ' ').strip()
+
+        async def llm_reader():
+            sentence_buffer = ""
+            first_tts_dispatched = False
             try:
-                audio = await synthesize_speech(clean_text, language, emotion=emotion_label)
-                # Skip pitch optimization for non-English to prevent "AI" robotic distortion
-                if audio and language == "en-IN":
-                    audio = await asyncio.to_thread(optimize_pitch, audio, emotion_label)
-                
-                if audio:
-                    audio_b64 = base64.b64encode(audio).decode()
-                    yield json.dumps({"type": "audio", "audio_b64": audio_b64, "text": clean_text}) + "\n"
-            except Exception as e:
-                print(f"[VOICE] TTS chunk error: {e}")
+                async for chunk in chat_resp.body_iterator:
+                    lines = chunk.decode("utf-8") if isinstance(chunk, bytes) else chunk
+                    for line in lines.split("\n"):
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            data = json.loads(line)
+                            if data.get("type") == "initial_metadata":
+                                emotion_state["label"] = data.get("emotion", "Neutral")
+                                await out_queue.put(json.dumps({
+                                    "type": "metadata",
+                                    "emotion": emotion_state["label"],
+                                    "emotion_emoji": data.get("emotion_emoji", "😐"),
+                                    "is_crisis": data.get("is_crisis", False),
+                                    "helplines": data.get("helplines", []),
+                                    "rag_used": data.get("rag_used", False)
+                                }) + "\n")
 
-        async for chunk in chat_resp.body_iterator:
-            lines = chunk.decode("utf-8") if isinstance(chunk, bytes) else chunk
-            for line in lines.split("\n"):
-                line = line.strip()
-                if not line: continue
-                try:
-                    data = json.loads(line)
-                    if data.get("type") == "initial_metadata":
-                        emotion_label = data.get("emotion", "Neutral")
-                        
-                        # Yield metadata to client immediately
-                        yield json.dumps({
-                            "type": "metadata",
-                            "emotion": emotion_label,
-                            "emotion_emoji": data.get("emotion_emoji", "😐"),
-                            "is_crisis": data.get("is_crisis", False),
-                            "helplines": data.get("helplines", []),
-                            "rag_used": data.get("rag_used", False)
-                        }) + "\n"
-                        
-                    elif data.get("type") == "chunk":
-                        token = data.get("text", "")
-                        sentence_buffer += token
-                        # Send text token immediately
-                        yield json.dumps({"type": "text", "text": token}) + "\n"
-                        
-                        # Check for sentence boundaries
-                        if any(p in sentence_buffer for p in ['. ', '? ', '! ', '.\n', '?\n', '!\n']):
-                            match = re.search(r'([.?!]+[\s\n]+)', sentence_buffer)
-                            if match:
-                                split_idx = match.end()
-                                complete_sentence = sentence_buffer[:split_idx].strip()
-                                sentence_buffer = sentence_buffer[split_idx:].lstrip()
-                                
-                                if complete_sentence:
-                                    async for item in process_and_yield_audio(complete_sentence):
-                                        yield item
+                            elif data.get("type") == "chunk":
+                                token = data.get("text", "")
+                                sentence_buffer += token
+                                await out_queue.put(json.dumps({"type": "text", "text": token}) + "\n")
 
-                    elif data.get("type") == "metadata" and "full_text" in data:
-                        # Process any remaining text in buffer at the end
-                        remaining_text = sentence_buffer.strip()
-                        sentence_buffer = ""
-                        if remaining_text:
-                            async for item in process_and_yield_audio(remaining_text):
-                                yield item
-                                
-                except Exception as e:
-                    pass
+                                match = re.search(r'([.?!]+[\s\n]+)', sentence_buffer)
+                                if not match and not first_tts_dispatched and len(sentence_buffer) >= 48:
+                                    # Split first clause at a natural pause for faster time-to-first-audio
+                                    match = re.search(r'([,;:]\s+)', sentence_buffer[28:])
+                                    if match:
+                                        split_idx = 28 + match.end()
+                                        clause = sentence_buffer[:split_idx].strip()
+                                        sentence_buffer = sentence_buffer[split_idx:].lstrip()
+                                        if clause:
+                                            first_tts_dispatched = True
+                                            await tts_queue.put(clause)
+                                        match = None
+
+                                if match:
+                                    split_idx = match.end()
+                                    complete_sentence = sentence_buffer[:split_idx].strip()
+                                    sentence_buffer = sentence_buffer[split_idx:].lstrip()
+                                    if complete_sentence:
+                                        first_tts_dispatched = True
+                                        await tts_queue.put(complete_sentence)
+
+                            elif data.get("type") == "metadata" and "full_text" in data:
+                                remaining_text = sentence_buffer.strip()
+                                sentence_buffer = ""
+                                if remaining_text:
+                                    await tts_queue.put(remaining_text)
+                        except Exception:
+                            pass
+            finally:
+                if sentence_buffer.strip():
+                    await tts_queue.put(sentence_buffer.strip())
+                await tts_queue.put(None)
+                await out_queue.put(None)
+
+        async def tts_worker():
+            try:
+                while True:
+                    text_chunk = await tts_queue.get()
+                    if text_chunk is None:
+                        break
+                    clean_text = _clean_tts_text(text_chunk)
+                    if not clean_text or len(clean_text) < 2:
+                        continue
+                    try:
+                        label = emotion_state["label"]
+                        audio = await synthesize_speech(clean_text, language, emotion=label)
+                        # Skip pitch optimization for non-English to prevent "AI" robotic distortion
+                        if audio and language == "en-IN":
+                            audio = await asyncio.to_thread(optimize_pitch, audio, label)
+                        if audio:
+                            audio_b64 = base64.b64encode(audio).decode()
+                            await out_queue.put(json.dumps({"type": "audio", "audio_b64": audio_b64, "text": clean_text}) + "\n")
+                    except Exception as e:
+                        print(f"[VOICE] TTS chunk error: {e}")
+            finally:
+                await out_queue.put(None)
+
+        reader_task = asyncio.create_task(llm_reader())
+        tts_task = asyncio.create_task(tts_worker())
+        done_producers = 0
+        try:
+            while done_producers < 2:
+                item = await out_queue.get()
+                if item is None:
+                    done_producers += 1
+                else:
+                    yield item
+        finally:
+            for t in (reader_task, tts_task):
+                if not t.done():
+                    t.cancel()
 
     return StreamingResponse(voice_stream_generator(), media_type="application/x-ndjson", background=_bg)
 

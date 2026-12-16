@@ -226,7 +226,7 @@ class LLMRouter:
                 f"LLM_STREAM_FAIL PROVIDER={provider.name} "
                 f"ERROR={type(exc).__name__}: {exc} REASON={reason}"
             )
-            return
+            raise
 
     async def close(self) -> None:
         """Release all open HTTP connections."""

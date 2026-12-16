@@ -6,7 +6,6 @@ import { startSession, getTranscript, logout, API_URL, getInMemoryToken, getActi
 import { useAuth } from '@/shared/components/contexts/AuthContext'
 import { useMitraStore } from '@/shared/stores/mitraStore'
 import ExerciseOverlay from '@/shared/components/ExerciseOverlay'
-import ThemeToggle from '@/shared/components/ThemeToggle'
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
 import { motion } from 'framer-motion'
 import MythriAura, { AuraState } from '@/shared/components/MythriAura'
@@ -100,6 +99,8 @@ export default function VoiceModePage() {
       triggerAutoEndSession()
     }
 
+    handleLangChange()
+    window.addEventListener('mb_language_changed', handleLangChange)
     window.addEventListener('beforeunload', handleBeforeUnload)
 
     if (!initialized.current) {
@@ -294,18 +295,20 @@ export default function VoiceModePage() {
       let fullResponseText = ''
       let match: RegExpMatchArray | null = null
       let isPlayingAudio = false
-      const audioQueue: string[] = []
+      // Queue stores in-flight decoded AudioBuffer promises so next chunks decode while current plays
+      const audioQueue: Promise<AudioBuffer | null>[] = []
 
       const checkAudioQueue = async () => {
         if (isPlayingAudio || audioQueue.length === 0) return
         isPlayingAudio = true
-        const nextB64 = audioQueue.shift()
-        if (nextB64) {
-          if (isListeningRef.current || match) {
+        const nextDecodePromise = audioQueue.shift()
+        if (nextDecodePromise) {
+          const decodedBuffer = await nextDecodePromise
+          if (decodedBuffer && (isListeningRef.current || match)) {
             setConvState('speaking')
             mitraStore.setState('comforting')
             isAssistantSpeakingRef.current = true
-            await playWav(nextB64)
+            await playAudioBuffer(decodedBuffer)
           }
         }
         isPlayingAudio = false
@@ -356,7 +359,7 @@ export default function VoiceModePage() {
               setAgentResponse(fullResponseText)
             } else if (data.type === 'audio') {
               if (data.audio_b64) {
-                audioQueue.push(data.audio_b64)
+                audioQueue.push(decodeWavToBuffer(data.audio_b64))
                 checkAudioQueue()
               }
             }
@@ -396,9 +399,9 @@ export default function VoiceModePage() {
     }
   }
 
-  const playWav = async (data: ArrayBuffer | Uint8Array | string) => {
+  const decodeWavToBuffer = async (data: ArrayBuffer | Uint8Array | string): Promise<AudioBuffer | null> => {
     try {
-      const { audioCtx, analyser } = initAudio()
+      const { audioCtx } = initAudio()
       let arrayBuffer: ArrayBuffer
       if (typeof data === 'string') {
         const binary = atob(data); const bytes = new Uint8Array(binary.length)
@@ -409,7 +412,15 @@ export default function VoiceModePage() {
       } else {
         arrayBuffer = data as ArrayBuffer
       }
-      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer)
+      return await audioCtx.decodeAudioData(arrayBuffer)
+    } catch {
+      return null
+    }
+  }
+
+  const playAudioBuffer = (audioBuffer: AudioBuffer) => {
+    try {
+      const { audioCtx, analyser } = initAudio()
       const source = audioCtx.createBufferSource()
       source.buffer = audioBuffer
       source.connect(analyser)
@@ -426,7 +437,15 @@ export default function VoiceModePage() {
       })
       source.start(0)
       return playPromise
-    } catch (err) { return Promise.resolve(false) }
+    } catch {
+      return Promise.resolve(false)
+    }
+  }
+
+  const playWav = async (data: ArrayBuffer | Uint8Array | string) => {
+    const buffer = await decodeWavToBuffer(data)
+    if (!buffer) return Promise.resolve(false)
+    return playAudioBuffer(buffer)
   }
 
   const stopVoice = () => {
@@ -735,14 +754,14 @@ export default function VoiceModePage() {
       <div className={`bg-gradient-voice h-[100dvh] flex flex-col items-center justify-between overflow-hidden fixed inset-0 state-${convState} bg-[#FFFDF9] dark:bg-[#0a080c]`}>
         {/* Base background image matching Chat Page */}
         <div
-          className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-1000 bg-[url('/mythri_gradient_bg.jpg')] dark:bg-[url('/mythri_gradient_bg_dark_v2.jpg')] z-0"
+          className="absolute inset-0 bg-cover bg-center bg-no-repeat bg-[url('/images/chat-sanctuary-bg.png')] opacity-45 dark:opacity-30 transition-opacity duration-1000 z-0 pointer-events-none"
         />
 
         {/* Semi-transparent overlay to ensure text and aura readability */}
-        <div className="absolute inset-0 bg-white/40 dark:bg-black/20 z-0 pointer-events-none" />
+        <div className="absolute inset-0 bg-[#FFFDF9]/55 dark:bg-[#0a080c]/70 z-0 pointer-events-none" />
 
         {/* Base gradient (softened to let the image peek through) */}
-        <div className="absolute inset-0 bg-gradient-to-br from-[#F3EDE3]/60 via-[#EAE0D2]/50 to-[#DFD3C4]/60 dark:from-[#1D1713]/30 dark:via-transparent dark:to-[#29211B]/30 z-0 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-br from-[#F3EDE3]/45 via-[#EAE0D2]/35 to-[#DFD3C4]/45 dark:from-[#1D1713]/40 dark:via-transparent dark:to-[#29211B]/45 z-0 pointer-events-none" />
         
         {/* Swirling Layer 1 - Muted Plum */}
         <motion.div
@@ -798,18 +817,32 @@ export default function VoiceModePage() {
           <div className="flex items-center gap-3 pointer-events-auto pl-12 sm:pl-14 md:pl-16">
             <div className="text-headline-md font-headline-md font-medium text-primary dark:text-[#F3ECF2]">Mythri</div>
           </div>
-          <div className="flex gap-2 sm:gap-3 items-center relative pointer-events-auto mr-2">
-            <ThemeToggle />
-            <button onClick={() => setLangMenuOpen(!langMenuOpen)} className="material-symbols-outlined text-primary dark:text-white/90 glass-panel p-2 rounded-full transition-all active:scale-95 hover:scale-105" title="Language">language</button>
-            <button onClick={() => router.replace('/text-chat')} className="material-symbols-outlined text-primary dark:text-white/90 glass-panel p-2 rounded-full transition-all active:scale-95 hover:scale-105" title="Exit to Chat">close</button>
-          </div>
+          <div className="flex gap-2 items-center relative pointer-events-auto">
+            <button
+              onClick={() => setLangMenuOpen(!langMenuOpen)}
+              title="Sanctuary Language"
+              className={`h-8 sm:h-9 px-3 rounded-full backdrop-blur-md shadow-xs border flex items-center gap-1.5 transition-all duration-150 select-none ${
+                langMenuOpen
+                  ? 'bg-[#322119] text-[#FAF6EE] border-[#322119] dark:bg-white dark:text-[#322119] dark:border-white'
+                  : 'bg-white/85 dark:bg-[#1E1B22]/85 border-[#E3D8CC]/80 dark:border-white/10 text-[#322119] dark:text-white/90 hover:bg-white dark:hover:bg-[#1E1B22]'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px] leading-none">translate</span>
+              <span className="text-[10.5px] font-bold tracking-wider uppercase leading-none">
+                {currentLang}
+              </span>
+              <span className={`material-symbols-outlined text-[13px] leading-none transition-transform duration-200 ${langMenuOpen ? 'rotate-180' : ''}`}>
+                expand_more
+              </span>
+            </button>
 
-          {/* Language Menu */}
-          <div className={`absolute right-16 md:right-20 top-[100%] mt-2 w-40 glass-menu dark:bg-[#1C1822]/95 dark:border-white/10 rounded-2xl flex flex-col p-2 gap-1 origin-top-right transition-all duration-300 ${langMenuOpen ? 'scale-100 opacity-100 pointer-events-auto shadow-2xl' : 'scale-95 opacity-0 pointer-events-none'}`}>
-            <button onClick={() => changeLanguage('en')} className={`transition-colors px-4 py-2 rounded-xl text-left font-label-md ${currentLang === 'en' ? 'text-primary dark:text-[#D0BCFF] font-bold bg-white/80 dark:bg-white/15' : 'text-on-surface-variant dark:text-white/70 hover:bg-white/60 dark:hover:bg-white/10'}`}>English</button>
-            <button onClick={() => changeLanguage('hi')} className={`transition-colors px-4 py-2 rounded-xl text-left font-label-md ${currentLang === 'hi' ? 'text-primary dark:text-[#D0BCFF] font-bold bg-white/80 dark:bg-white/15' : 'text-on-surface-variant dark:text-white/70 hover:bg-white/60 dark:hover:bg-white/10'}`}>Hindi</button>
-            <button onClick={() => changeLanguage('te')} className={`transition-colors px-4 py-2 rounded-xl text-left font-label-md ${currentLang === 'te' ? 'text-primary dark:text-[#D0BCFF] font-bold bg-white/80 dark:bg-white/15' : 'text-on-surface-variant dark:text-white/70 hover:bg-white/60 dark:hover:bg-white/10'}`}>Telugu</button>
-            <button onClick={() => changeLanguage('ta')} className={`transition-colors px-4 py-2 rounded-xl text-left font-label-md ${currentLang === 'ta' ? 'text-primary dark:text-[#D0BCFF] font-bold bg-white/80 dark:bg-white/15' : 'text-on-surface-variant dark:text-white/70 hover:bg-white/60 dark:hover:bg-white/10'}`}>Tamil</button>
+            {/* Language Menu */}
+            <div className={`absolute right-0 top-full mt-2 w-40 glass-menu dark:bg-[#1C1822]/95 dark:border-white/10 rounded-2xl flex flex-col p-1.5 gap-1 origin-top-right transition-all duration-200 z-50 ${langMenuOpen ? 'scale-100 opacity-100 pointer-events-auto shadow-2xl' : 'scale-95 opacity-0 pointer-events-none'}`}>
+              <button onClick={() => changeLanguage('en')} className={`transition-colors px-3.5 py-2 rounded-xl text-left text-xs font-label-md ${currentLang === 'en' ? 'text-primary dark:text-[#D0BCFF] font-bold bg-white/80 dark:bg-white/15' : 'text-on-surface-variant dark:text-white/70 hover:bg-white/60 dark:hover:bg-white/10'}`}>English</button>
+              <button onClick={() => changeLanguage('hi')} className={`transition-colors px-3.5 py-2 rounded-xl text-left text-xs font-label-md ${currentLang === 'hi' ? 'text-primary dark:text-[#D0BCFF] font-bold bg-white/80 dark:bg-white/15' : 'text-on-surface-variant dark:text-white/70 hover:bg-white/60 dark:hover:bg-white/10'}`}>Hindi</button>
+              <button onClick={() => changeLanguage('te')} className={`transition-colors px-3.5 py-2 rounded-xl text-left text-xs font-label-md ${currentLang === 'te' ? 'text-primary dark:text-[#D0BCFF] font-bold bg-white/80 dark:bg-white/15' : 'text-on-surface-variant dark:text-white/70 hover:bg-white/60 dark:hover:bg-white/10'}`}>Telugu</button>
+              <button onClick={() => changeLanguage('ta')} className={`transition-colors px-3.5 py-2 rounded-xl text-left text-xs font-label-md ${currentLang === 'ta' ? 'text-primary dark:text-[#D0BCFF] font-bold bg-white/80 dark:bg-white/15' : 'text-on-surface-variant dark:text-white/70 hover:bg-white/60 dark:hover:bg-white/10'}`}>Tamil</button>
+            </div>
           </div>
         </nav>
 
@@ -855,22 +888,22 @@ export default function VoiceModePage() {
         </main>
 
         {/* Controls Footer */}
-        <footer className="w-full pb-10 md:pb-14 pt-6 flex flex-col items-center z-20 fixed bottom-0 bg-gradient-to-t from-[#FFFDF9] dark:from-[#0a080c] via-[#FFFDF9]/80 dark:via-[#0a080c]/80 to-transparent transition-transform duration-500 pointer-events-auto">
-          <div className="flex items-center gap-8 md:gap-14 justify-center">
+        <footer className="w-full pb-8 md:pb-12 pt-6 flex flex-col items-center z-20 fixed bottom-0 bg-gradient-to-t from-[#FFFDF9] dark:from-[#0a080c] via-[#FFFDF9]/80 dark:via-[#0a080c]/80 to-transparent transition-transform duration-500 pointer-events-auto">
+          <div className="flex items-center gap-6 md:gap-10 justify-center">
             {/* Mute Button */}
             <button onClick={toggleMute} disabled={isPaused} className="group flex flex-col items-center gap-2 disabled:opacity-50 transition-transform active:scale-95" title={isMuted ? "Unmute" : "Mute"}>
-              <div className={`w-13 h-13 md:w-14 md:h-14 rounded-full border flex items-center justify-center transition-all duration-200 shadow-sm backdrop-blur-md ${isMuted ? 'border-error text-error bg-error/10 dark:bg-error/20 dark:border-error/40' : 'border-outline/30 dark:border-white/20 text-on-surface-variant dark:text-white/80 bg-white/50 dark:bg-white/5 hover:bg-white/80 dark:hover:bg-white/15'}`}>
-                <span className="material-symbols-outlined text-[24px] md:text-[26px]" style={{ fontVariationSettings: isMuted ? "'FILL' 1" : "'FILL' 0" }}>
+              <div className={`w-12 h-12 md:w-14 md:h-14 rounded-full border flex items-center justify-center transition-all duration-200 shadow-sm backdrop-blur-md ${isMuted ? 'border-error text-error bg-error/10 dark:bg-error/20 dark:border-error/40' : 'border-outline/30 dark:border-white/20 text-on-surface-variant dark:text-white/80 bg-white/50 dark:bg-white/5 hover:bg-white/80 dark:hover:bg-white/15'}`}>
+                <span className="material-symbols-outlined text-[20px] md:text-[22px] leading-none" style={{ fontVariationSettings: isMuted ? "'FILL' 1" : "'FILL' 0" }}>
                   {isMuted ? 'mic_off' : 'mic'}
                 </span>
               </div>
             </button>
 
             {/* Main Play / Pause Button */}
-            <button onClick={togglePause} className="group relative flex items-center justify-center mx-2 md:mx-0 transition-transform active:scale-95" title={isPaused ? "Resume" : "Pause"}>
+            <button onClick={togglePause} className="group relative flex items-center justify-center mx-1 md:mx-0 transition-transform active:scale-95" title={isPaused ? "Resume" : "Pause"}>
               <div className="absolute inset-0 bg-primary dark:bg-[#7A4A5F] opacity-20 dark:opacity-30 rounded-full scale-125 md:scale-150 blur-xl transition-all group-hover:scale-150 md:group-hover:scale-[1.7]"></div>
-              <div className={`w-16 h-16 md:w-20 md:h-20 rounded-full flex items-center justify-center transition-all duration-200 shadow-xl relative z-10 ${isPaused ? 'bg-white/40 dark:bg-white/10 text-primary dark:text-[#D0BCFF] border-2 border-primary/50 dark:border-[#D0BCFF]/60 backdrop-blur-md' : 'bg-primary dark:bg-[#7A4A5F] text-white hover:bg-primary/90 dark:hover:bg-[#8D586F] shadow-primary/25 dark:shadow-[#7A4A5F]/40'}`}>
-                <span className="material-symbols-outlined text-[30px] md:text-[38px]" style={{ fontVariationSettings: "'FILL' 1" }}>
+              <div className={`w-14 h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center transition-all duration-200 shadow-xl relative z-10 ${isPaused ? 'bg-white/40 dark:bg-white/10 text-primary dark:text-[#D0BCFF] border-2 border-primary/50 dark:border-[#D0BCFF]/60 backdrop-blur-md' : 'bg-primary dark:bg-[#7A4A5F] text-white hover:bg-primary/90 dark:hover:bg-[#8D586F] shadow-primary/25 dark:shadow-[#7A4A5F]/40'}`}>
+                <span className="material-symbols-outlined text-[26px] md:text-[30px] leading-none" style={{ fontVariationSettings: "'FILL' 1" }}>
                   {isPaused ? 'play_arrow' : 'pause'}
                 </span>
               </div>
@@ -878,8 +911,8 @@ export default function VoiceModePage() {
 
             {/* End Call Button */}
             <button onClick={handleStopConversation} className="group flex flex-col items-center gap-2 transition-transform active:scale-95" title="End call and go to text chat">
-              <div className="w-13 h-13 md:w-14 md:h-14 rounded-full bg-error/10 dark:bg-error/20 border border-error/20 dark:border-error/30 flex items-center justify-center text-error hover:bg-error hover:text-white dark:hover:bg-error dark:hover:text-white transition-all duration-200 shadow-sm backdrop-blur-md">
-                <span className="material-symbols-outlined text-[24px] md:text-[26px]" style={{ fontVariationSettings: "'FILL' 1" }}>call_end</span>
+              <div className="w-12 h-12 md:w-14 md:h-14 rounded-full bg-error/10 dark:bg-error/20 border border-error/20 dark:border-error/30 flex items-center justify-center text-error hover:bg-error hover:text-white dark:hover:bg-error dark:hover:text-white transition-all duration-200 shadow-sm backdrop-blur-md">
+                <span className="material-symbols-outlined text-[20px] md:text-[22px] leading-none" style={{ fontVariationSettings: "'FILL' 1" }}>call_end</span>
               </div>
             </button>
           </div>

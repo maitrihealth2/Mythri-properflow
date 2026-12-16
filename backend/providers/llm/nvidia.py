@@ -2,14 +2,14 @@
 NVIDIA NIM LLM Provider — Used exclusively for background summary / analysis tasks.
 
 Model priority:
-  Primary   → meta/llama-3.3-70b-instruct    (best quality, 128K ctx)
-  Fallback  → nvidia/llama-3.1-nemotron-nano-8b-instruct  (fast, free tier)
+  Primary   → qwen/qwen4-35b-a3b                  (fast, 0.99s verified on NVIDIA NIM)
+  Fallback  → nvidia/nemotron-3.5-lightning-30b-a3b (fast, 1.39s verified on NVIDIA NIM)
 
 Both models share the same NVIDIA NIM base URL and API key.
 A single AsyncOpenAI client handles both — the model name is passed per call.
 
 Automatic fallback chain:
-  llama-3.3-70b → rate limit / timeout → nemotron-nano-8b → fail → raises ProviderError
+  qwen4-35b-a3b → rate limit / timeout / empty → nemotron-3.5-lightning-30b-a3b → fail → raises ProviderError
   (LLMRouter.generate_summary() then falls back further to Sarvam → None)
 """
 import os
@@ -33,11 +33,11 @@ from providers.llm.provider_base import LLMProviderBase
 NVIDIA_API_KEY  = os.getenv("NVIDIA_API_KEY")
 NVIDIA_BASE_URL = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")
 
-# Primary: Google DiffusionGemma 26B — verified live & ultra-fast (2.9s) on NVIDIA NIM
-NVIDIA_PRIMARY_MODEL  = "google/diffusiongemma-26b-a4b-it"
+# Primary: Qwen4 35B A3B — verified live & fast (~1.0s) on NVIDIA NIM
+NVIDIA_PRIMARY_MODEL  = "qwen/qwen4-35b-a3b"
 
-# Fallback: NVIDIA Nemotron 3 Ultra 550B — powerful fallback (3.6s)
-NVIDIA_FALLBACK_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+# Fallback: NVIDIA Nemotron 3.5 Lightning 30B A3B — verified live & fast (~1.4s)
+NVIDIA_FALLBACK_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 # Background tasks can wait longer — not user-facing
 NVIDIA_TIMEOUT = 45.0
@@ -94,7 +94,7 @@ class NvidiaProvider(LLMProviderBase):
         Maps OpenAI SDK errors to our ProviderError hierarchy.
         """
         # Clamp max_tokens to a safe range for NIM
-        safe_tokens = min(max(max_tokens, 256), 4096)
+        safe_tokens = min(max(max_tokens, 512), 4096)
 
         try:
             response = await self._client.chat.completions.create(
@@ -103,6 +103,7 @@ class NvidiaProvider(LLMProviderBase):
                 max_tokens=safe_tokens,
                 temperature=temperature,
                 stream=False,
+                extra_body={"chat_template_kwargs": {"enable_thinking": False}},
             )
 
             if not response.choices:

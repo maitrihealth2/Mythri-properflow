@@ -22,6 +22,7 @@ import React, {
   ReactNode,
 } from 'react'
 import api, { setInMemoryToken, getActiveApiUrl, serverPool, refreshToken } from '@/core/api'
+import { clearModuleCache } from '@/core/moduleCache'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -80,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTokenState(null)
     setUser(null)
     setInMemoryToken(null)
+    clearModuleCache()
   }, [])
 
   // Restore session on mount via httponly cookie

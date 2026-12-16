@@ -33,8 +33,8 @@ import {
   HelpCircle,
   LucideIcon
 } from 'lucide-react'
+import { getCached, setCached } from '@/core/moduleCache'
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
-import ThemeToggle from '@/shared/components/ThemeToggle'
 import { useTheme } from 'next-themes'
 
 interface Exercise {
@@ -299,6 +299,10 @@ export default function ExercisesPage() {
 
   useEffect(() => {
     setMounted(true)
+    const cachedCategory = getCached<string>('exercises:category', 300_000)
+    if (cachedCategory) {
+      setSelectedCategory(cachedCategory)
+    }
   }, [])
   
   // 2-Minute Guided Practice Timer State
@@ -459,14 +463,10 @@ export default function ExercisesPage() {
       <header className="fixed top-0 z-40 flex justify-between items-center w-full px-4 sm:px-6 md:px-8 py-3.5 sm:py-5 pointer-events-none transition-all">
         <div className="flex items-center gap-3 pointer-events-auto pl-12 sm:pl-14 md:pl-16">
           <div className="flex items-center gap-2 cursor-pointer" onClick={() => router.push('/home')}>
-            <span className="material-symbols-outlined text-primary text-2xl sm:text-3xl" style={{ fontVariationSettings: "'FILL' 1" }}>spa</span>
             <span className="text-headline-md font-headline-md font-medium text-primary tracking-wide">Mythri</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3 pointer-events-auto">
-          <ThemeToggle />
-        </div>
       </header>
 
       {/* Main Content */}
@@ -498,21 +498,34 @@ export default function ExercisesPage() {
           </div>
         </div>
 
-        {/* Category Filters */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
-          {CATEGORIES.map(cat => (
-            <button
-              key={cat.id}
-              onClick={() => setSelectedCategory(cat.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-label-md font-semibold whitespace-nowrap transition-all duration-200 ${
-                selectedCategory === cat.id
-                  ? 'bg-primary text-on-primary shadow-sm scale-[1.02]'
-                  : 'glass-panel text-on-surface-variant hover:text-primary'
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
+        {/* Category Filters with Sliding Pill */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
+          {CATEGORIES.map(cat => {
+            const isActive = selectedCategory === cat.id
+            return (
+              <button
+                key={cat.id}
+                onClick={() => {
+                  setSelectedCategory(cat.id)
+                  setCached('exercises:category', cat.id)
+                }}
+                className={`relative px-3.5 py-1.5 rounded-full text-xs font-label-md font-semibold whitespace-nowrap transition-colors duration-150 active:scale-[0.97] ${
+                  isActive
+                    ? 'text-on-primary'
+                    : 'glass-panel text-on-surface-variant hover:text-primary'
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="exercise-category-pill"
+                    transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+                    className="absolute inset-0 rounded-full bg-primary shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{cat.label}</span>
+              </button>
+            )
+          })}
         </div>
 
         {/* MOBILE VIEW: Minimalist Interactive List Rows (Hidden on desktop) */}
@@ -553,7 +566,7 @@ export default function ExercisesPage() {
                       e.stopPropagation()
                       handleStartPractice(exercise)
                     }}
-                    className="flex items-center gap-1 bg-primary text-on-primary hover:opacity-90 px-3 py-1.5 rounded-full text-xs font-label-md font-semibold shadow-xs transition-all active:scale-95"
+                    className="flex items-center gap-1 bg-primary text-on-primary hover:opacity-90 px-3 py-1.5 rounded-full text-xs font-label-md font-semibold shadow-xs transition-all duration-150 active:scale-[0.97]"
                     title="Start 2-min practice"
                   >
                     <Play size={10} fill="currentColor" />
@@ -623,7 +636,7 @@ export default function ExercisesPage() {
                       e.stopPropagation()
                       handleStartPractice(exercise)
                     }}
-                    className="flex items-center gap-1.5 bg-primary text-on-primary hover:opacity-90 px-3.5 py-1.5 rounded-full text-xs font-label-md font-semibold shadow-xs transition-all active:scale-95"
+                    className="flex items-center gap-1.5 bg-primary text-on-primary hover:opacity-90 px-3.5 py-1.5 rounded-full text-xs font-label-md font-semibold shadow-xs transition-all duration-150 active:scale-[0.97]"
                   >
                     <Play size={12} fill="currentColor" />
                     <span>Try for 2 min</span>
@@ -660,7 +673,7 @@ export default function ExercisesPage() {
               {/* Close Button */}
               <button
                 onClick={() => setActiveExercise(null)}
-                className="absolute top-5 right-5 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-on-surface hover:text-primary transition-colors"
+                className="absolute top-5 right-5 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-on-surface hover:text-primary transition-all duration-150 active:scale-[0.97]"
                 aria-label="Close details"
               >
                 <X size={18} />
@@ -725,14 +738,14 @@ export default function ExercisesPage() {
                 <div className="flex items-center gap-3 w-full sm:w-auto">
                   <button
                     onClick={() => setActiveExercise(null)}
-                    className="flex-1 sm:flex-none px-4 py-2.5 rounded-full text-xs font-label-md font-semibold text-on-surface-variant hover:text-primary transition-colors"
+                    className="flex-1 sm:flex-none px-4 py-2.5 rounded-full text-xs font-label-md font-semibold text-on-surface-variant hover:text-primary transition-all duration-150 active:scale-[0.97]"
                   >
                     Close
                   </button>
 
                   <button
                     onClick={() => handleStartPractice(activeExercise)}
-                    className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-primary hover:opacity-90 text-on-primary px-6 py-2.5 rounded-full text-sm font-label-md font-bold shadow-lg transition-all active:scale-95"
+                    className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-primary hover:opacity-90 text-on-primary px-6 py-2.5 rounded-full text-sm font-label-md font-bold shadow-lg transition-all duration-150 active:scale-[0.97]"
                   >
                     <Play size={16} fill="currentColor" />
                     <span>Try for 2 min</span>
@@ -772,7 +785,7 @@ export default function ExercisesPage() {
 
               <button
                 onClick={handleEndPractice}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-full border border-error/40 text-error hover:bg-error/10 text-xs font-label-md font-bold shadow-xs transition-all active:scale-95"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full border border-error/40 text-error hover:bg-error/10 text-xs font-label-md font-bold shadow-xs transition-all duration-150 active:scale-[0.97]"
               >
                 <X size={15} />
                 <span>End Exercise</span>
@@ -801,13 +814,13 @@ export default function ExercisesPage() {
                   <div className="flex items-center gap-3 mt-3">
                     <button
                       onClick={handleResetTimer}
-                      className="px-4 py-2 rounded-full bg-primary/10 text-primary hover:bg-primary/20 text-xs font-label-md font-bold transition-all"
+                      className="px-4 py-2 rounded-full bg-primary/10 text-primary hover:bg-primary/20 text-xs font-label-md font-bold transition-all duration-150 active:scale-[0.97]"
                     >
                       Repeat 2 Min
                     </button>
                     <button
                       onClick={handleEndPractice}
-                      className="px-6 py-2 rounded-full bg-primary text-on-primary hover:opacity-90 text-xs font-label-md font-bold shadow-md transition-all"
+                      className="px-6 py-2 rounded-full bg-primary text-on-primary hover:opacity-90 text-xs font-label-md font-bold shadow-md transition-all duration-150 active:scale-[0.97]"
                     >
                       Done
                     </button>
@@ -878,13 +891,13 @@ export default function ExercisesPage() {
                           <button
                             disabled={groundingStep === 0}
                             onClick={() => setGroundingStep(s => Math.max(0, s - 1))}
-                            className="px-3.5 py-1.5 rounded-full text-xs font-label-md font-semibold text-on-surface-variant disabled:opacity-30 hover:text-primary"
+                            className="px-3.5 py-1.5 rounded-full text-xs font-label-md font-semibold text-on-surface-variant disabled:opacity-30 hover:text-primary transition-all duration-150 active:scale-[0.97]"
                           >
                             Previous
                           </button>
                           <button
                             onClick={() => setGroundingStep(s => (s + 1) % 5)}
-                            className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary text-on-primary text-xs font-label-md font-bold shadow-xs hover:opacity-90"
+                            className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary text-on-primary text-xs font-label-md font-bold shadow-xs hover:opacity-90 transition-all duration-150 active:scale-[0.97]"
                           >
                             <span>Next Step</span>
                             <ArrowRight size={13} />
@@ -1040,7 +1053,7 @@ export default function ExercisesPage() {
                           />
                           <button
                             onClick={() => setWorryPostponed(true)}
-                            className="w-full py-2.5 rounded-xl bg-primary text-on-primary font-label-md font-bold text-xs shadow-md hover:opacity-90 transition-all"
+                            className="w-full py-2.5 rounded-xl bg-primary text-on-primary font-label-md font-bold text-xs shadow-md hover:opacity-90 transition-all duration-150 active:scale-[0.97]"
                           >
                             Postpone Worry to {postponeTime}
                           </button>
@@ -1227,24 +1240,47 @@ export default function ExercisesPage() {
             <div className="w-full max-w-md mx-auto flex items-center justify-between glass-panel rounded-full px-6 py-3 shadow-xl">
               <button
                 onClick={handleResetTimer}
-                className="w-9 h-9 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-on-surface hover:text-primary transition-transform active:scale-95"
+                className="w-9 h-9 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-on-surface hover:text-primary transition-all duration-150 active:scale-[0.97]"
                 title="Restart Timer"
               >
                 <RotateCcw size={16} />
               </button>
 
-              <div className="flex flex-col items-center">
-                <span className="text-headline-sm sm:text-headline-md font-headline font-bold text-primary tracking-tight">
-                  {formatTime(timeLeft)}
-                </span>
-                <span className="text-[9px] font-label-md uppercase tracking-wider text-on-surface-variant">
-                  {isTimerRunning ? '2-Min Pacing Active' : 'Paused'}
-                </span>
+              <div className="flex items-center gap-3">
+                <svg className="w-8 h-8 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="15"
+                    fill="none"
+                    className="stroke-primary/15"
+                    strokeWidth="3"
+                  />
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="15"
+                    fill="none"
+                    className="stroke-primary transition-all duration-700 ease-out"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeDasharray={94.25}
+                    strokeDashoffset={94.25 * (1 - timeLeft / 120)}
+                  />
+                </svg>
+                <div className="flex flex-col items-start">
+                  <span className="text-headline-sm sm:text-headline-md font-headline font-bold text-primary tracking-tight tabular-nums">
+                    {formatTime(timeLeft)}
+                  </span>
+                  <span className="text-[9px] font-label-md uppercase tracking-wider text-on-surface-variant">
+                    {isTimerRunning ? '2-Min Pacing Active' : 'Paused'}
+                  </span>
+                </div>
               </div>
 
               <button
                 onClick={() => setIsTimerRunning(!isTimerRunning)}
-                className="w-10 h-10 rounded-full flex items-center justify-center bg-primary hover:opacity-90 text-on-primary shadow-md transition-transform active:scale-95"
+                className="w-10 h-10 rounded-full flex items-center justify-center bg-primary hover:opacity-90 text-on-primary shadow-md transition-all duration-150 active:scale-[0.97]"
                 title={isTimerRunning ? 'Pause' : 'Resume'}
               >
                 {isTimerRunning ? <Pause size={18} /> : <Play size={18} fill="currentColor" />}

@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { getOnboardingStatus, submitOnboarding, safeLogError } from '@/core/api'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
-import ThemeToggle from '@/shared/components/ThemeToggle'
 
 interface ConsentState {
   eligibility: boolean
@@ -175,12 +174,8 @@ export default function OnboardingPage() {
       {/* Top Controls */}
       <header className="fixed top-0 left-0 right-0 p-4 sm:p-6 flex justify-between items-center z-40 max-w-5xl mx-auto w-full">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold text-sm">
-            M
-          </div>
           <span className="font-headline-md font-bold tracking-wide text-primary">Mythri</span>
         </div>
-        <ThemeToggle />
       </header>
 
       {/* Main Container */}

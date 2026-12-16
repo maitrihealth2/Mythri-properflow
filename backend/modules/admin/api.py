@@ -116,6 +116,8 @@ def get_admin_feedback_mode(admin=Depends(require_admin), db: Session = Depends(
 
 @router.post("/feedback/mode")
 def set_admin_feedback_mode(payload: FeedbackModeUpdate, admin=Depends(require_admin), db: Session = Depends(get_db)):
+    from modules.config.api import invalidate_feedback_mode_cache
+
     config = db.query(AppConfiguration).filter(AppConfiguration.config_key == "feedback_flow_version").first()
     if not config:
         config = AppConfiguration(config_key="feedback_flow_version", config_value=payload.mode)
@@ -123,6 +125,7 @@ def set_admin_feedback_mode(payload: FeedbackModeUpdate, admin=Depends(require_a
     else:
         config.config_value = payload.mode
     db.commit()
+    invalidate_feedback_mode_cache()
     return {"status": "success", "feedback_mode": config.config_value, "mode": config.config_value}
 
 @router.get("/feedback")

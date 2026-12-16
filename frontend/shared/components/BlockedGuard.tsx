@@ -2,56 +2,45 @@
 
 import React, { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import { getMe, logout } from '@/core/api'
+import { logout } from '@/core/api'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
 
 export function BlockedGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const { token } = useAuth()
+  const { token, user } = useAuth()
   const [isBlocked, setIsBlocked] = useState<boolean>(false)
   const [blockedMessage, setBlockedMessage] = useState<string>('You are not allowed to access right now')
   const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false)
 
   const isAdminRoute = pathname?.startsWith('/admin')
 
+  // Listen for block events from API interceptors
   useEffect(() => {
     // CRIT-07: Block state is NEVER read from localStorage.
-    // The server is the source of truth. We check via getMe() and
-    // listen for the mythri:user_blocked event dispatched by the API interceptor.
-
-    // Listen for block events from API interceptors
-    const handleBlockedEvent = (e: any) => {
-      const msg = e?.detail || 'You are not allowed to access right now'
+    // The server is the source of truth via AuthContext user state and
+    // the mythri:user_blocked event dispatched by the API interceptor.
+    const handleBlockedEvent = (e: Event) => {
+      const customEvent = e as CustomEvent<string | undefined>
+      const msg = customEvent?.detail || 'You are not allowed to access right now'
       setBlockedMessage(msg)
       setIsBlocked(true)
     }
     window.addEventListener('mythri:user_blocked', handleBlockedEvent)
-
-    // Check backend status when we have a token and are not on admin route
-    if (token && !isAdminRoute) {
-      getMe()
-        .then((user) => {
-          if (user && user.is_active === false) {
-            setIsBlocked(true)
-          } else {
-            setIsBlocked(false)
-          }
-        })
-        .catch((err) => {
-          if (err?.response?.status === 403) {
-            const detail = err.response.data?.detail
-            if (typeof detail === 'string' && detail.toLowerCase().includes('not allowed to access')) {
-              setBlockedMessage(detail)
-              setIsBlocked(true)
-            }
-          }
-        })
-    }
-
     return () => {
       window.removeEventListener('mythri:user_blocked', handleBlockedEvent)
     }
-  }, [pathname, isAdminRoute, token])
+  }, [])
+
+  // Sync block state from AuthContext user and reset when token becomes null
+  useEffect(() => {
+    if (!token) {
+      setIsBlocked(false)
+      return
+    }
+    if (!isAdminRoute && user) {
+      setIsBlocked(user.is_active === false)
+    }
+  }, [token, user, isAdminRoute])
 
   const handleSignOut = async () => {
     setIsLoggingOut(true)

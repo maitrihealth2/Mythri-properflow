@@ -3,14 +3,11 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
-import { useTheme } from 'next-themes'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
 import { logout, completeWaitlist, reportIssue } from '@/core/api'
 import { ArcadeModal } from './arcade/ArcadeModal'
 import {
   Gamepad2,
-  Sun,
-  Moon,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -56,8 +53,6 @@ const JOURNAL_PROMPTS = [
 export default function WaitlistPage() {
   const router = useRouter()
   const { user, refreshUser } = useAuth()
-  const { theme, setTheme } = useTheme()
-  const [mounted, setMounted] = useState(false)
 
   // Auth & user info
   const [loggingOut, setLoggingOut] = useState(false)
@@ -105,8 +100,6 @@ export default function WaitlistPage() {
   const profileDropdownRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    setMounted(true)
-
     // Load saved journal entries from localStorage
     try {
       const stored = localStorage.getItem('mythri_waitlist_journal')
@@ -275,8 +268,6 @@ export default function WaitlistPage() {
   const sliderPercent = Math.min(100, Math.max(0, ((totalWaitlistCount - minSlider) / (maxSlider - minSlider)) * 100))
   const aheadPercent = Math.max(1, Math.min(100, Math.round(((totalWaitlistCount - ticketNumber) / totalWaitlistCount) * 100)))
 
-  const isDark = mounted && theme === 'dark'
-
   return (
     <div className="relative min-h-screen w-full flex flex-col bg-[#F4EFEA] dark:bg-[#1D1714] text-[#382820] dark:text-[#F3EDE3] selection:bg-[#784429]/20 font-sans overflow-x-hidden transition-colors duration-300">
 
@@ -323,9 +314,6 @@ export default function WaitlistPage() {
         
         {/* Floating Brand Badge (Left) */}
         <div className="flex items-center gap-3 select-none">
-          <div className="w-10 h-10 rounded-xl bg-[#5C3826] text-white flex items-center justify-center font-serif font-bold text-lg shadow-[0_4px_12px_rgba(92,56,38,0.25)] hover:scale-105 transition-transform duration-200">
-            M
-          </div>
           <div className="flex flex-col">
             <span
               className="text-lg font-serif font-semibold text-[#382820] dark:text-[#F3EDE3] tracking-tight leading-none"
@@ -349,24 +337,6 @@ export default function WaitlistPage() {
           >
             <Gamepad2 className="w-4 h-4 text-[#80523B] dark:text-[#D1A184]" />
             <span>Gaming Lounge</span>
-          </button>
-
-          {/* Floating Pill 2: Theme Toggle (Sun & Moon) */}
-          <button
-            onClick={() => setTheme(isDark ? 'light' : 'dark')}
-            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/75 dark:bg-[#261E1A]/80 backdrop-blur-md border border-[#E3D7C9] dark:border-[#42342A] text-xs shadow-[0_2px_10px_rgba(56,40,32,0.04)] hover:bg-white dark:hover:bg-[#342922] hover:scale-105 active:scale-95 transition-all cursor-pointer"
-          >
-            <Sun
-              className={`w-3.5 h-3.5 transition-colors ${
-                !isDark ? 'text-[#80523B] stroke-[2.5]' : 'text-[#80523B]/35 dark:text-[#C2B1A0]/35'
-              }`}
-            />
-            <Moon
-              className={`w-3.5 h-3.5 transition-colors ${
-                isDark ? 'text-amber-300 stroke-[2.5]' : 'text-[#80523B]/35'
-              }`}
-            />
           </button>
 
           {/* Floating Pill 3: User Profile Dropdown */}

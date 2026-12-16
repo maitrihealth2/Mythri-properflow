@@ -665,8 +665,10 @@ export default function AdminDashboard() {
       loadMaintenanceStatus()
       loadFeedbackMode()
       const interval = setInterval(() => {
-        loadMaintenanceStatus()
-      }, 10000)
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+          loadMaintenanceStatus()
+        }
+      }, 120_000)
       return () => clearInterval(interval)
     }
   }, [isAuthenticated])
