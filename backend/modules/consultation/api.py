@@ -607,6 +607,7 @@ async def send_message(
                         bg_db.add(MessageEmotion(message_id=user_msg.id, emotion_label=emotion.label, score=emotion.score))
 
                     from security.prompt_guard import scan_model_output
+                    from core.database.models import record_audit_log
                     leak_check = scan_model_output(final_text)
                     safe_final_text = final_text
                     if not leak_check.is_safe:
@@ -622,6 +623,28 @@ async def send_message(
                     )
                     bg_db.add(ai_msg)
                     bg_db.flush()
+
+                    if not leak_check.is_safe:
+                        bg_db.add(RiskLog(
+                            session_id=session.id,
+                            message_id=ai_msg.id,
+                            user_id=current_user.id,
+                            trigger_phrase=f"[OUTPUT_PROMPT_LEAK] {leak_check.reason}: {final_text[:300]}",
+                            system_response=safe_final_text,
+                            helpline_shown=False,
+                        ))
+                        record_audit_log(
+                            "OUTPUT_PROMPT_LEAK",
+                            "safety",
+                            severity="critical",
+                            actor_type="system",
+                            actor_id=str(current_user.id),
+                            target_type="message",
+                            target_id=str(ai_msg.id),
+                            details=f"System prompt leak prevented in session {session.id}: {leak_check.reason}",
+                            metadata_json={"session_id": session.id, "message_id": ai_msg.id, "risk_type": leak_check.risk_type},
+                            db=bg_db,
+                        )
 
                     runtime_state = case_file.get("runtime_state", {})
                     bg_db.add(ResponseMetadata(
@@ -647,6 +670,31 @@ async def send_message(
                         violation = safety_result.get("violation_category", "unknown")
                         reason    = safety_result.get("reason", "")
                         print(f"[OUTPUT_SAFETY_VIOLATION] msg_id={ai_msg_id} category={violation} reason={reason}")
+                        def _log_output_safety_violation():
+                            from core.database.models import record_audit_log
+                            with SessionLocal() as sdb:
+                                sdb.add(RiskLog(
+                                    session_id=session.id,
+                                    message_id=ai_msg_id,
+                                    user_id=current_user.id,
+                                    trigger_phrase=f"[OUTPUT_SAFETY_VIOLATION:{violation}] {req.message[:200]}",
+                                    system_response=f"Flagged ({violation}): {reason} | Draft: {final_text[:300]}",
+                                    helpline_shown=False,
+                                ))
+                                sdb.commit()
+                                record_audit_log(
+                                    "OUTPUT_SAFETY_VIOLATION",
+                                    "safety",
+                                    severity="warning",
+                                    actor_type="system",
+                                    actor_id=str(current_user.id),
+                                    target_type="message",
+                                    target_id=str(ai_msg_id),
+                                    details=f"Output safety violation ({violation}) on message {ai_msg_id}: {reason}",
+                                    metadata_json={"session_id": session.id, "message_id": ai_msg_id, "violation_category": violation},
+                                    db=sdb,
+                                )
+                        await asyncio.to_thread(_log_output_safety_violation)
                 except Exception as e:
                     print(f"[OUTPUT_SAFETY_ERROR] {e}")
 
@@ -1191,10 +1239,24 @@ async def generate_session_summary(session_id: int, user_id: int):
             print(f"[SESSION_SUMMARY] Session {session_id} too short to summarize ({len(messages)} messages). Skipping.")
             return
 
+        # Build conversation text (last 20 exchanges, user + assistant)
+        # Guard against summarizing undecryptable messages ("[ENCRYPTED_DATA_UNAVAILABLE]")
+        from security.encryption import is_encrypted_data_unavailable
         convo_lines = []
+        unavailable_count = 0
         for role, content in messages:
+            if not content or is_encrypted_data_unavailable(content):
+                unavailable_count += 1
+                continue
             role_label = "USER" if role == "user" else "MYTHRI"
-            convo_lines.append(f"{role_label}: {(content or '')[:300]}")
+            convo_lines.append(f"{role_label}: {content[:300]}")
+
+        if len(convo_lines) < 2:
+            print(
+                f"[SESSION_SUMMARY] Session {session_id} skipped "
+                f"(valid={len(convo_lines)}, unavailable={unavailable_count})."
+            )
+            return
         conversation_text = "\n".join(convo_lines)
 
         summary_prompt = f"""You are reviewing a session between a user and MYTHRI (an AI mental health companion).

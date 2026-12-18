@@ -82,9 +82,11 @@ class ThreatSentinel:
         record.events.append(ThreatEvent(event_type, weight, now, details))
 
         total_score = sum(e.weight for e in record.events)
+        severity = "info"
 
         # Check for quarantine trigger
         if total_score >= CRITICAL_THRESHOLD:
+            severity = "critical"
             quarantine_duration = 3600  # 1 hour
             record.quarantined_until = max(record.quarantined_until, now + quarantine_duration)
             if self._redis_client:
@@ -96,6 +98,7 @@ class ThreatSentinel:
                 f"[SENTINEL_CRITICAL_QUARANTINE] IP {ip} quarantined for 1 hour. Score: {total_score}. Trigger: {event_type} - {details}"
             )
         elif total_score >= QUARANTINE_THRESHOLD:
+            severity = "warning"
             quarantine_duration = 900   # 15 minutes
             record.quarantined_until = max(record.quarantined_until, now + quarantine_duration)
             if self._redis_client:
@@ -106,6 +109,24 @@ class ThreatSentinel:
             logger.warning(
                 f"[SENTINEL_QUARANTINE] IP {ip} quarantined for 15 minutes. Score: {total_score}. Trigger: {event_type} - {details}"
             )
+
+        try:
+            from core.database.models import record_audit_log
+            from core.middleware.audit import _pseudonymize_ip
+            record_audit_log(
+                event_type=event_type,
+                category="security",
+                severity=severity,
+                actor_type="anonymous",
+                actor_id=_pseudonymize_ip(ip),
+                target_type="ip",
+                target_id=_pseudonymize_ip(ip),
+                ip_address=_pseudonymize_ip(ip),
+                details=f"ThreatSentinel {event_type} (score={total_score}): {details}",
+                metadata_json={"score": total_score, "weight": weight, "quarantined": total_score >= QUARANTINE_THRESHOLD},
+            )
+        except Exception:
+            pass
 
         return total_score
 
@@ -155,11 +176,28 @@ class ThreatSentinel:
             except Exception:
                 pass
 
+        unbanned = False
         if ip in self._hosts:
             self._hosts[ip].quarantined_until = 0.0
             self._hosts[ip].events.clear()
-            return True
-        return False
+            unbanned = True
+
+        try:
+            from core.database.models import record_audit_log
+            from core.middleware.audit import _pseudonymize_ip
+            record_audit_log(
+                event_type="SECURITY_UNBAN",
+                category="security",
+                severity="info",
+                actor_type="admin",
+                target_type="ip",
+                target_id=_pseudonymize_ip(ip),
+                ip_address=_pseudonymize_ip(ip),
+                details=f"Manual unban executed (unbanned={unbanned})",
+            )
+        except Exception:
+            pass
+        return unbanned
 
     def get_threat_summary(self) -> dict:
         """Generates an operational threat summary for administrative auditing."""

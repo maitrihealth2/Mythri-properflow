@@ -60,6 +60,7 @@ def invalidate_auth_user_cache(user_id: int | None = None) -> None:
 
 
 def get_current_user(
+    request: FastAPIRequest,
     credentials: HTTPAuthorizationCredentials = Depends(bearer),
     db: Session = Depends(get_db)
 ) -> User:
@@ -82,6 +83,9 @@ def get_current_user(
         _AUTH_USER_CACHE[user.id] = (now + _AUTH_CACHE_TTL_SECONDS, user)
     if not user.is_active:
         raise HTTPException(status_code=403, detail="You are not allowed to access right now")
+    request.state.user_id = user.id
+    request.state.actor_type = "user"
+    request.state.actor_id = str(user.id)
     return user
 
 def get_approved_user(
@@ -507,13 +511,30 @@ class CompleteWaitlistRequest(BaseModel):
 
 @router.post("/waitlist/complete")
 def complete_waitlist(
+    request: FastAPIRequest,
     req: CompleteWaitlistRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    from core.database.models import record_audit_log
+    from core.middleware.audit import _pseudonymize_ip
+    from core.middleware.security import _get_real_ip
+
     current_user.waitlist_status = "approved"
     db.commit()
     db.refresh(current_user)
+    record_audit_log(
+        "WAITLIST_COMPLETE",
+        "waitlist",
+        actor_type="user",
+        actor_id=str(current_user.id),
+        target_type="user",
+        target_id=str(current_user.id),
+        ip_address=_pseudonymize_ip(_get_real_ip(request)),
+        details=f"User {current_user.email} (ID: {current_user.id}) completed waitlist onboarding",
+        metadata_json={"agreed_privacy": req.agreed_privacy, "vibe": req.vibe, "cadence": req.cadence},
+        db=db,
+    )
     try:
         from core.logger.terminal import CommandCenter
         CommandCenter.log_db("WAITLIST", f"User {current_user.email} (ID: {current_user.id}) completed 5 steps & entered sanctuary")
@@ -532,10 +553,26 @@ class ReportIssueRequest(BaseModel):
 
 @router.post("/report-issue")
 def report_issue(
+    request: FastAPIRequest,
     req: ReportIssueRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    from core.database.models import record_audit_log
+    from core.middleware.audit import _pseudonymize_ip
+    from core.middleware.security import _get_real_ip
+
+    record_audit_log(
+        "ISSUE_REPORT",
+        "report",
+        actor_type="user",
+        actor_id=str(current_user.id),
+        target_type="issue",
+        ip_address=_pseudonymize_ip(_get_real_ip(request)),
+        details=f"User {current_user.email} reported [{req.issue_type}]: {req.description}",
+        metadata_json={"issue_type": req.issue_type, "has_contact_email": bool(req.contact_email)},
+        db=db,
+    )
     try:
         from core.logger.terminal import CommandCenter
         CommandCenter.log_db("REPORT", f"User {current_user.email} reported [{req.issue_type}]: {req.description}")
@@ -561,9 +598,14 @@ class LandingWaitlistRegisterRequest(BaseModel):
 
 @router.post("/waitlist/register")
 def register_landing_waitlist(
+    request: FastAPIRequest,
     req: LandingWaitlistRegisterRequest,
     db: Session = Depends(get_db)
 ):
+    from core.database.models import record_audit_log
+    from core.middleware.audit import _pseudonymize_ip
+    from core.middleware.security import _get_real_ip
+
     try:
         from core.logger.terminal import CommandCenter
         CommandCenter.log_db(
@@ -578,6 +620,25 @@ def register_landing_waitlist(
         if not existing.waitlist_number and req.ticket_number:
             existing.waitlist_number = req.ticket_number
             db.commit()
+
+    record_audit_log(
+        "WAITLIST_REGISTER",
+        "waitlist",
+        actor_type="user" if existing else "anonymous",
+        actor_id=str(existing.id) if existing else req.email.lower(),
+        target_type="waitlist",
+        target_id=str((existing.waitlist_number if existing else None) or req.ticket_number or 42),
+        ip_address=_pseudonymize_ip(_get_real_ip(request)),
+        details=f"Landing waitlist registration: {req.name} ({req.email}), Ticket #{req.ticket_number}",
+        metadata_json={
+            "terms_acknowledged": req.terms_acknowledged,
+            "privacy_acknowledged": req.privacy_acknowledged,
+            "consent_timestamp": req.consent_timestamp,
+        },
+        db=db,
+    )
+
+    if existing:
         return {
             "status": "success",
             "message": "Welcome back! Your waitlist reservation has been updated.",

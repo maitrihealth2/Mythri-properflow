@@ -43,6 +43,59 @@ def _pseudonymize_ip(ip: str) -> str:
         return ip
     return hashlib.sha256(_IP_SALT + ip.encode("utf-8")).hexdigest()[:16]
 
+def _extract_actor_from_request(request: Request) -> tuple[int | None, str, str | None]:
+    """
+    Correlates HTTP requests to a specific user_id or admin actor.
+    Checks request.state populated by auth dependencies first, then safely inspects
+    Bearer/cookie JWTs without throwing on missing or malformed tokens.
+    """
+    state_actor_type = getattr(request.state, "actor_type", None)
+    state_user_id = getattr(request.state, "user_id", None)
+    state_actor_id = getattr(request.state, "actor_id", None)
+    if state_actor_type:
+        return state_user_id, state_actor_type, state_actor_id
+
+    raw_token = None
+    auth_header = request.headers.get("authorization")
+    if auth_header and auth_header.lower().startswith("bearer "):
+        raw_token = auth_header.split(" ", 1)[1].strip()
+    if not raw_token:
+        raw_token = request.cookies.get("mb_token")
+
+    if raw_token:
+        try:
+            import jwt
+            from modules.authentication.service import SECRET_KEY, ALGORITHM, ISSUER, AUDIENCE
+            payload = jwt.decode(
+                raw_token,
+                SECRET_KEY,
+                algorithms=[ALGORITHM],
+                issuer=ISSUER,
+                audience=AUDIENCE,
+            )
+            token_type = payload.get("type")
+            if token_type == "admin_access" or payload.get("role") == "admin":
+                return None, "admin", payload.get("email") or "admin"
+            if token_type == "access" and payload.get("user_id") is not None:
+                uid = payload.get("user_id")
+                return uid, "user", str(uid)
+        except Exception:
+            pass
+
+    refresh_cookie = request.cookies.get("refresh_token")
+    if refresh_cookie:
+        try:
+            from modules.authentication.service import decode_token
+            payload = decode_token(refresh_cookie, expected_type="refresh")
+            if payload and payload.get("user_id") is not None:
+                uid = payload.get("user_id")
+                return uid, "user", str(uid)
+        except Exception:
+            pass
+
+    return None, "anonymous", None
+
+
 class AuditLoggerMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable):
         start_time = time.time()
@@ -51,7 +104,7 @@ class AuditLoggerMiddleware(BaseHTTPMiddleware):
         masked_ip = _pseudonymize_ip(raw_ip)
         
         # We cannot easily log the body in Starlette middleware without consuming the stream,
-        # so we log method, path, and pseudonymized IP
+        # so we log method, path, pseudonymized IP, and correlated user/admin actor.
         
         response: Response = None
         error_msg = None
@@ -63,6 +116,7 @@ class AuditLoggerMiddleware(BaseHTTPMiddleware):
         finally:
             process_time = time.time() - start_time
             status_code = response.status_code if response else 500
+            user_id, actor_type, actor_id = _extract_actor_from_request(request)
             
             # Redact path query parameters if needed (e.g. ?token=...)
             safe_url = str(request.url)
@@ -75,6 +129,9 @@ class AuditLoggerMiddleware(BaseHTTPMiddleware):
                 "method": request.method,
                 "url": safe_url,
                 "client_ip": masked_ip,
+                "user_id": user_id,
+                "actor_type": actor_type,
+                "actor_id": actor_id,
                 "status_code": status_code,
                 "process_time_ms": round(process_time * 1000, 2),
             }

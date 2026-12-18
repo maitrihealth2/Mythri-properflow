@@ -49,13 +49,26 @@ import asyncio
 from core.logger.terminal import CommandCenter
 import time
 
+def _scrub_error_text(raw_text: object) -> str:
+    """Scrubs both secrets/credentials and personal PII from unhandled exception logs."""
+    from security.pii_scrubber import scrub_pii
+    text_str = CommandCenter._scrub(str(raw_text or ""))
+    scrubbed, _ = scrub_pii(text_str)
+    return scrubbed
+
+
 def global_async_exception_handler(loop, context):
     exc = context.get("exception")
-    msg = exc or context.get("message")
-    err = f"[GLOBAL ASYNC SHIELD] Caught unhandled exception: {msg}"
-    CommandCenter.log_error(f"Async Error: {msg}", exc=exc if isinstance(exc, Exception) else None)
-    with open("backend_errors.log", "a") as f:
-        f.write(err + "\n")
+    raw_msg = exc or context.get("message")
+    safe_msg = _scrub_error_text(raw_msg)
+    err = f"[GLOBAL ASYNC SHIELD] Caught unhandled exception: {safe_msg}"
+    CommandCenter.log_error(f"Async Error: {safe_msg}", exc=exc if isinstance(exc, Exception) else None)
+    try:
+        log_path = _BACKEND_DIR / "backend_errors.log"
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {err}\n")
+    except Exception:
+        pass
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -75,7 +88,11 @@ async def lifespan(app: FastAPI):
         task3 = progress.add_task("[yellow]Validating Providers...", total=100)
         
         progress.update(task1, advance=50)
-        
+
+        # Enforce persistent FIELD_ENCRYPTION_KEY configuration before DB work
+        from security.encryption import validate_encryption_configuration
+        validate_encryption_configuration()
+
         # DB init
         for attempt in range(1, 6):
             try:
@@ -193,7 +210,7 @@ async def monitor_requests(request: Request, call_next):
         return response
     except Exception as exc:
         duration = (time.time() - start_time) * 1000
-        CommandCenter.log_error(f"Middleware uncaught exception: {exc}")
+        CommandCenter.log_error(f"Middleware uncaught exception: {_scrub_error_text(exc)}")
         # CRIT-08: Never expose internal exception detail to clients
         return JSONResponse(status_code=500, content={"detail": "An internal error occurred. Please try again."})
     finally:

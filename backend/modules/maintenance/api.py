@@ -92,6 +92,7 @@ def admin_set_maintenance(
     admin=Depends(require_admin),
     db: Session = Depends(get_db)
 ):
+    from core.database.models import record_audit_log
     admin_email = admin.get("email", "admin")
     result = set_maintenance_mode(
         db=db,
@@ -102,11 +103,33 @@ def admin_set_maintenance(
         updated_by=admin_email
     )
     _invalidate_maintenance_cache()
+    record_audit_log(
+        "ADMIN_MAINTENANCE_SET",
+        "admin",
+        actor_type="admin",
+        actor_id=admin_email,
+        target_type="config",
+        target_id="system_maintenance",
+        details=f"Admin {admin_email} set maintenance enabled={req.enabled}",
+        metadata_json={"enabled": req.enabled, "duration_minutes": req.duration_minutes},
+        db=db,
+    )
     return result
 
 @router.post("/api/admin/maintenance/disable")
 def admin_disable_maintenance(admin=Depends(require_admin), db: Session = Depends(get_db)):
+    from core.database.models import record_audit_log
     admin_email = admin.get("email", "admin")
     result = disable_maintenance_mode(db=db, updated_by=admin_email)
     _invalidate_maintenance_cache()
+    record_audit_log(
+        "ADMIN_MAINTENANCE_DISABLE",
+        "admin",
+        actor_type="admin",
+        actor_id=admin_email,
+        target_type="config",
+        target_id="system_maintenance",
+        details=f"Admin {admin_email} disabled maintenance mode",
+        db=db,
+    )
     return result

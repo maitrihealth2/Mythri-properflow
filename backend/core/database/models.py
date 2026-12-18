@@ -3,7 +3,7 @@ from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship
 from sqlalchemy.pool import QueuePool
 from sqlalchemy.sql import func
-from security.encryption import EncryptedText
+from security.encryption import EncryptedText, EncryptedJSON
 import os
 import time
 import re
@@ -133,7 +133,7 @@ class UserProfile(Base):
     bio = Column(EncryptedText, nullable=True, comment="User-provided biographical context (FLE AES-256-GCM)")
     age = Column(Integer, nullable=True)
     preferred_name = Column(String(50), nullable=True, comment="Name the AI should use to address the user")
-    full_name = Column(String(100), nullable=True, comment="User's full real name")
+    full_name = Column(EncryptedText, nullable=True, comment="User's full real name (FLE AES-256-GCM)")
     profession = Column(String(100), nullable=True, comment="User's profession or occupation")
     therapy_focus = Column(String(100), nullable=True, comment="Main focus area (e.g. anxiety, relationships)")
     created_at = Column(DateTime(timezone=True), default=func.now())
@@ -158,7 +158,7 @@ class UserOnboarding(Base):
     goals = Column(JSON, nullable=True)
     reasons = Column(JSON, nullable=True)
     summary = Column(EncryptedText, nullable=True, comment="LLM-generated detailed summary of onboarding (FLE AES-256-GCM)")
-    raw_responses = Column(JSON, nullable=True, comment="Raw flexible JSON dump of all onboarding data")
+    raw_responses = Column(EncryptedJSON, nullable=True, comment="Raw flexible JSON dump of onboarding data (FLE AES-256-GCM)")
     version = Column(String(20), default="v1")
     completed_at = Column(DateTime(timezone=True), default=func.now())
     is_completed = Column(Boolean, default=False, nullable=False, comment="Dedicated boolean flag for onboarding completion status")
@@ -201,8 +201,8 @@ class UserJournal(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
-    title = Column(String(100), nullable=True)
-    content = Column(Text, nullable=False)
+    title = Column(EncryptedText, nullable=True, comment="Journal entry title (FLE AES-256-GCM)")
+    content = Column(EncryptedText, nullable=False, comment="Journal entry content (FLE AES-256-GCM)")
     mood = Column(String(30), nullable=True, comment="Mood associated with the entry")
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
@@ -349,7 +349,7 @@ class SessionSummary(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     main_topics = Column(JSON, nullable=True)
     emotional_progression = Column(JSON, nullable=True)
-    important_context = Column(Text, nullable=True)
+    important_context = Column(EncryptedText, nullable=True, comment="Encrypted important session context (FLE AES-256-GCM)")
     unresolved_topics = Column(JSON, nullable=True)
     conversation_patterns = Column(JSON, nullable=True)
     risk_summary = Column(Text, nullable=True)
@@ -371,7 +371,7 @@ class LivingUserContext(Base):
     version = Column(Integer, nullable=False, default=1)
     
     # Compressed Living State
-    compact_summary = Column(Text, nullable=True)
+    compact_summary = Column(EncryptedText, nullable=True, comment="Encrypted compressed living summary (FLE AES-256-GCM)")
     active_themes = Column(JSON, default=list)
     unresolved_topics = Column(JSON, default=list)
     emotional_baseline = Column(Text, nullable=True)
@@ -403,7 +403,7 @@ class CompanionMemory(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     memory_type = Column(String(50), nullable=False, comment="Category: core_belief, event, preference, etc.")
-    content = Column(Text, nullable=False)
+    content = Column(EncryptedText, nullable=False, comment="Encrypted companion memory content (FLE AES-256-GCM)")
     importance_score = Column(Float, default=1.0)
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
@@ -502,7 +502,7 @@ class ConsultationNote(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("sessions.id", ondelete="CASCADE"), unique=True, nullable=False)
-    summary = Column(Text, nullable=False)
+    summary = Column(EncryptedText, nullable=False, comment="Encrypted session summary (FLE AES-256-GCM)")
     key_insights = Column(Text, nullable=True)
     next_steps = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
@@ -533,8 +533,8 @@ class RiskLog(Base):
     session_id = Column(Integer, ForeignKey("sessions.id", ondelete="CASCADE"), index=True, nullable=False)
     message_id = Column(Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
-    trigger_phrase = Column(Text, nullable=False)
-    system_response = Column(Text, nullable=False)
+    trigger_phrase = Column(EncryptedText, nullable=False, comment="Encrypted trigger phrase (FLE AES-256-GCM)")
+    system_response = Column(EncryptedText, nullable=False, comment="Encrypted system safety response (FLE AES-256-GCM)")
     helpline_shown = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
@@ -602,6 +602,94 @@ class SystemMaintenance(Base):
     updated_by = Column(String(100), default="admin")
 
 
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("ix_audit_logs_category_created", "category", "created_at"),
+        Index("ix_audit_logs_event_created", "event_type", "created_at"),
+        {'comment': 'Persistent audit log for admin mutations, waitlist/issue reports, safety, and security events'}
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_type = Column(String(64), nullable=False, index=True)
+    category = Column(String(32), nullable=False, index=True)
+    severity = Column(String(20), nullable=False, default="info")
+    actor_type = Column(String(20), nullable=False, default="system")
+    actor_id = Column(String(128), nullable=True, index=True)
+    target_type = Column(String(50), nullable=True)
+    target_id = Column(String(128), nullable=True, index=True)
+    ip_address = Column(String(64), nullable=True)
+    details = Column(EncryptedText, nullable=True, comment="Encrypted audit details (FLE AES-256-GCM)")
+    metadata_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), index=True, nullable=False)
+
+
+def _scrub_audit_text(text_val: str | None) -> str | None:
+    if not text_val:
+        return text_val
+    s = str(text_val)
+    s = re.sub(
+        r'(?i)(key|api_key|token|password|secret|authorization|hashed_password)\s*[:=]\s*["\']?[^\s"\'&,;]+["\']?',
+        r'\1=***REDACTED***',
+        s,
+    )
+    s = re.sub(r'(AIzaSy[A-Za-z0-9_-]{33}|nvapi-[A-Za-z0-9_-]{30,}|Bearer\s+[A-Za-z0-9._-]+)', '***REDACTED***', s)
+    return s
+
+
+def record_audit_log(
+    event_type: str,
+    category: str,
+    *,
+    severity: str = "info",
+    actor_type: str = "system",
+    actor_id: str | None = None,
+    target_type: str | None = None,
+    target_id: str | None = None,
+    ip_address: str | None = None,
+    details: str | None = None,
+    metadata_json: dict | None = None,
+    db=None,
+) -> None:
+    """
+    Persists a security, admin, waitlist, report, or safety audit event to the database.
+    Uses an isolated session when db is None so caller rollbacks never drop audit records.
+    """
+    entry = AuditLog(
+        event_type=event_type[:64],
+        category=category[:32],
+        severity=severity[:20],
+        actor_type=actor_type[:20],
+        actor_id=str(actor_id)[:128] if actor_id is not None else None,
+        target_type=target_type[:50] if target_type else None,
+        target_id=str(target_id)[:128] if target_id is not None else None,
+        ip_address=ip_address[:64] if ip_address else None,
+        details=_scrub_audit_text(details),
+        metadata_json=metadata_json,
+    )
+    if db is not None:
+        try:
+            db.add(entry)
+            db.commit()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+        return
+
+    local_db = SessionLocal()
+    try:
+        local_db.add(entry)
+        local_db.commit()
+    except Exception:
+        try:
+            local_db.rollback()
+        except Exception:
+            pass
+    finally:
+        local_db.close()
+
 
 def get_db():
     db = SessionLocal()
@@ -622,11 +710,19 @@ def init_db():
     Base.metadata.create_all(bind=engine)
     
     # Auto-synchronize missing columns on existing tables (PostgreSQL / SQLite safe)
+    index_statements = [
+        'CREATE INDEX IF NOT EXISTS "ix_users_waitlist_status" ON "users" ("waitlist_status");',
+        'CREATE INDEX IF NOT EXISTS "ix_refresh_tokens_user_revoked" ON "refresh_tokens" ("user_id", "revoked");',
+        'CREATE INDEX IF NOT EXISTS "ix_sessions_user_started" ON "sessions" ("user_id", "started_at");',
+        'CREATE INDEX IF NOT EXISTS "ix_messages_session_created" ON "messages" ("session_id", "created_at");',
+        'CREATE INDEX IF NOT EXISTS "ix_companion_memories_user_type" ON "companion_memories" ("user_id", "memory_type");',
+        'CREATE INDEX IF NOT EXISTS "ix_audit_logs_category_created" ON "audit_logs" ("category", "created_at");',
+        'CREATE INDEX IF NOT EXISTS "ix_audit_logs_event_created" ON "audit_logs" ("event_type", "created_at");',
+    ]
     migration_statements = [
         'ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "waitlist_status" VARCHAR(20) DEFAULT \'approved\';',
         'ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "waitlist_number" INTEGER;',
         'UPDATE "users" SET "waitlist_status" = \'approved\' WHERE "waitlist_status" IS NULL;',
-        'CREATE INDEX IF NOT EXISTS "ix_users_waitlist_status" ON "users" ("waitlist_status");',
         'ALTER TABLE "user_feedback" ADD COLUMN IF NOT EXISTS "rating" INTEGER DEFAULT 5;',
         'ALTER TABLE "user_feedback" ADD COLUMN IF NOT EXISTS "ratings" JSON;',
         'ALTER TABLE "user_feedback" ADD COLUMN IF NOT EXISTS "session_id" INTEGER REFERENCES sessions(id) ON DELETE SET NULL;',
@@ -644,11 +740,12 @@ def init_db():
         'ALTER TABLE "message_analysis" ADD COLUMN IF NOT EXISTS "response_strategy" VARCHAR(50);',
         'ALTER TABLE "message_analysis" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE DEFAULT NOW();',
         'ALTER TABLE "risk_logs" ADD COLUMN IF NOT EXISTS "message_id" INTEGER REFERENCES messages(id) ON DELETE SET NULL;',
-        'CREATE INDEX IF NOT EXISTS "ix_refresh_tokens_user_revoked" ON "refresh_tokens" ("user_id", "revoked");',
-        'CREATE INDEX IF NOT EXISTS "ix_sessions_user_started" ON "sessions" ("user_id", "started_at");',
-        'CREATE INDEX IF NOT EXISTS "ix_messages_session_created" ON "messages" ("session_id", "created_at");',
-        'CREATE INDEX IF NOT EXISTS "ix_companion_memories_user_type" ON "companion_memories" ("user_id", "memory_type");',
-    ]
+        'ALTER TABLE "risk_logs" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE DEFAULT NOW();',
+        'ALTER TABLE "user_profiles" ALTER COLUMN "full_name" TYPE TEXT;',
+        'ALTER TABLE "user_onboarding" ALTER COLUMN "raw_responses" TYPE TEXT USING "raw_responses"::text;',
+        'ALTER TABLE "user_journals" ALTER COLUMN "title" TYPE TEXT;',
+    ] + index_statements
+
     if "postgres" in DATABASE_URL:
         from sqlalchemy import text
         with engine.begin() as conn:
@@ -658,17 +755,72 @@ def init_db():
                 except Exception as e:
                     print(f"[DB MIGRATE WARNING] {e}")
     else:
+        sqlite_column_migrations = {
+            "users": [
+                ("waitlist_status", "VARCHAR(20) DEFAULT 'approved'"),
+                ("waitlist_number", "INTEGER"),
+            ],
+            "user_feedback": [
+                ("rating", "INTEGER DEFAULT 5"),
+                ("ratings", "JSON"),
+                ("session_id", "INTEGER REFERENCES sessions(id) ON DELETE SET NULL"),
+                ("feedback_type", "VARCHAR(50) DEFAULT 'general'"),
+            ],
+            "message_analysis": [
+                ("user_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+                ("distress_score", "FLOAT"),
+                ("arousal_score", "FLOAT"),
+                ("topic_sensitivity_score", "FLOAT"),
+                ("engagement_score", "FLOAT"),
+                ("primary_concern", "VARCHAR(200)"),
+                ("risk_score", "FLOAT"),
+                ("baseline_deviation", "FLOAT"),
+                ("cognitive_signals", "JSON"),
+                ("response_strategy", "VARCHAR(50)"),
+                ("created_at", "DATETIME"),
+            ],
+            "risk_logs": [
+                ("message_id", "INTEGER REFERENCES messages(id) ON DELETE SET NULL"),
+                ("updated_at", "DATETIME"),
+            ],
+            "sessions": [
+                ("summary", "TEXT"),
+                ("emotional_summary", "TEXT"),
+                ("cognitive_summary", "TEXT"),
+                ("behavioral_summary", "TEXT"),
+                ("dominant_emotion", "VARCHAR(50)"),
+                ("risk_level", "VARCHAR(20) DEFAULT 'low'"),
+                ("risk_score", "FLOAT DEFAULT 0.0"),
+                ("conversation_goal", "VARCHAR(50)"),
+                ("engagement_score", "FLOAT"),
+                ("trust_score", "FLOAT"),
+                ("openness_score", "FLOAT"),
+                ("message_count", "INTEGER DEFAULT 0"),
+                ("assistant_message_count", "INTEGER DEFAULT 0"),
+                ("user_message_count", "INTEGER DEFAULT 0"),
+                ("session_status", "VARCHAR(20) DEFAULT 'active'"),
+                ("updated_at", "DATETIME"),
+            ],
+        }
         try:
             from sqlalchemy import inspect, text
             with engine.begin() as conn:
                 insp = inspect(conn)
-                if insp.has_table("users"):
-                    cols = [c["name"] for c in insp.get_columns("users")]
-                    if "waitlist_status" not in cols:
-                        conn.execute(text('ALTER TABLE "users" ADD COLUMN "waitlist_status" VARCHAR(20) DEFAULT \'approved\';'))
-                        conn.execute(text('UPDATE "users" SET "waitlist_status" = \'approved\' WHERE "waitlist_status" IS NULL;'))
-                    if "waitlist_number" not in cols:
-                        conn.execute(text('ALTER TABLE "users" ADD COLUMN "waitlist_number" INTEGER;'))
+                for table_name, columns in sqlite_column_migrations.items():
+                    if not insp.has_table(table_name):
+                        continue
+                    existing_cols = {c["name"] for c in insp.get_columns(table_name)}
+                    for col_name, col_def in columns:
+                        if col_name not in existing_cols:
+                            conn.execute(text(f'ALTER TABLE "{table_name}" ADD COLUMN "{col_name}" {col_def};'))
+                            if table_name == "users" and col_name == "waitlist_status":
+                                conn.execute(text('UPDATE "users" SET "waitlist_status" = \'approved\' WHERE "waitlist_status" IS NULL;'))
+
+                for idx_stmt in index_statements:
+                    try:
+                        conn.execute(text(idx_stmt))
+                    except Exception as idx_err:
+                        print(f"[DB MIGRATE SQLITE INDEX WARNING] {idx_err}")
         except Exception as e:
             print(f"[DB MIGRATE SQLITE WARNING] {e}")
 
