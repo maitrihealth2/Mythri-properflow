@@ -463,7 +463,7 @@ class SecurityAndPrivacyTasksTestSuite(unittest.TestCase):
         finally:
             loop.close()
 
-        content = err_log_path.read_text(encoding="utf-8")[before_len:]
+        content = err_log_path.read_bytes()[before_len:].decode("utf-8", errors="replace")
         self.assertNotIn("patient@example.com", content)
         self.assertNotIn("9876543210", content)
         self.assertNotIn("2345 6789 0123", content)

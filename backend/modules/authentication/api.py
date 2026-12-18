@@ -56,7 +56,8 @@ def invalidate_auth_user_cache(user_id: int | None = None) -> None:
     if user_id is None:
         _AUTH_USER_CACHE.clear()
     else:
-        _AUTH_USER_CACHE.pop(user_id, None)
+        for k in [k for k in _AUTH_USER_CACHE if (k[1] if isinstance(k, tuple) else k) == user_id]:
+            _AUTH_USER_CACHE.pop(k, None)
 
 
 def get_current_user(
@@ -69,8 +70,9 @@ def get_current_user(
     if not payload:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     user_id = payload.get("user_id")
+    cache_key = (id(db.get_bind()), user_id, payload.get("sub"))
     now = time.monotonic()
-    cached = _AUTH_USER_CACHE.get(user_id) if user_id is not None else None
+    cached = _AUTH_USER_CACHE.get(cache_key) if user_id is not None else None
     if cached and cached[0] > now:
         user = cached[1]
     else:
@@ -80,7 +82,7 @@ def get_current_user(
         # Eagerly materialize scalar columns before detaching for short-TTL cache
         _ = (user.id, user.username, user.email, user.is_active, user.waitlist_status, user.preferred_language, user.waitlist_number)
         db.expunge(user)
-        _AUTH_USER_CACHE[user.id] = (now + _AUTH_CACHE_TTL_SECONDS, user)
+        _AUTH_USER_CACHE[cache_key] = (now + _AUTH_CACHE_TTL_SECONDS, user)
     if not user.is_active:
         raise HTTPException(status_code=403, detail="You are not allowed to access right now")
     request.state.user_id = user.id
@@ -520,9 +522,11 @@ def complete_waitlist(
     from core.middleware.audit import _pseudonymize_ip
     from core.middleware.security import _get_real_ip
 
-    current_user.waitlist_status = "approved"
+    db_user = db.query(User).filter(User.id == current_user.id).first() or db.merge(current_user)
+    db_user.waitlist_status = "approved"
     db.commit()
-    db.refresh(current_user)
+    db.refresh(db_user)
+    invalidate_auth_user_cache(current_user.id)
     record_audit_log(
         "WAITLIST_COMPLETE",
         "waitlist",
