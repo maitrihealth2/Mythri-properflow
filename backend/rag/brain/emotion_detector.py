@@ -11,13 +11,34 @@ load_dotenv(_BASE / ".env")
 load_dotenv(_BASE / ".env.local", override=True)
 HF_TOKEN = os.getenv("HUGGINGFACE_TOKEN") or os.getenv("HF_TOKEN")
 HF_MODEL = "SamLowe/roberta-base-go_emotions"
+HF_INFERENCE_URL = os.getenv(
+    "HF_INFERENCE_URL",
+    f"https://router.huggingface.co/hf-inference/models/{HF_MODEL}",
+)
+HF_API_TIMEOUT_SECONDS = float(os.getenv("HF_API_TIMEOUT_SECONDS", "3.0"))
 HF_API_DISABLED = False
 
 _emotion_pipeline = None
 _transformers_checked = False
 
+
+def _is_low_memory_mode() -> bool:
+    """
+    Use remote HF Inference API + lexical fallback instead of local PyTorch/Transformers
+    when running on Render, in explicit low-memory mode, or by default unless
+    ENABLE_LOCAL_EMOTION_MODEL=true is set.
+    """
+    if os.getenv("RENDER", "").strip().lower() == "true":
+        return True
+    if os.getenv("LOW_MEMORY_MODE", "").strip().lower() == "true":
+        return True
+    return os.getenv("ENABLE_LOCAL_EMOTION_MODEL", "").strip().lower() != "true"
+
+
 def get_emotion_pipeline():
     global _emotion_pipeline, _transformers_checked
+    if _is_low_memory_mode():
+        return "DISABLED_LOW_MEMORY"
     if _emotion_pipeline is None and not _transformers_checked:
         _transformers_checked = True
         try:
@@ -33,8 +54,12 @@ def get_emotion_pipeline():
             _emotion_pipeline = "FAILED"
     return _emotion_pipeline
 
+
 def preload_models():
-    """Eagerly initializes the emotion detection engine."""
+    """Initializes the emotion detection engine (no-op in low-memory mode)."""
+    if _is_low_memory_mode():
+        print("[HF Emotion] Low-memory mode active; skipping local RoBERTa preload (using HF Inference API / lexical fallback).")
+        return
     get_emotion_pipeline()
 
 EMOTION_KEYWORDS = {
@@ -118,51 +143,90 @@ def detect_emotion_heuristic(text: str) -> EmotionResult:
     return EmotionResult(best_label, EMOTION_EMOJI.get(best_label, "😐"), score, best_label.lower())
 
 
-async def detect_emotion(text: str) -> EmotionResult:
+def _parse_hf_top_match(results) -> dict | None:
+    """Extract top {label, score} dict from HF pipeline or Inference API payload."""
+    if isinstance(results, list) and results:
+        first = results[0]
+        if isinstance(first, list) and first:
+            return max(first, key=lambda item: float(item.get("score", 0.0)))
+        if isinstance(first, dict) and "label" in first:
+            return max(results, key=lambda item: float(item.get("score", 0.0)))
+    return None
+
+
+async def _detect_emotion_hf_api(text: str, token: str) -> EmotionResult | None:
+    """Call HuggingFace Inference API with a short timeout; return None on fallback."""
     global HF_API_DISABLED
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        async with httpx.AsyncClient(timeout=HF_API_TIMEOUT_SECONDS) as client:
+            resp = await client.post(
+                HF_INFERENCE_URL,
+                headers=headers,
+                json={"inputs": text[:512]},
+            )
+        if resp.status_code in (401, 403, 410):
+            print(f"[HF Emotion API] Permanent status {resp.status_code}; disabling remote API calls.")
+            HF_API_DISABLED = True
+            return None
+        if resp.status_code != 200:
+            return None
+        top_match = _parse_hf_top_match(resp.json())
+        if not top_match:
+            return None
+        hf_label = str(top_match.get("label", "neutral")).lower()
+        score = float(top_match.get("score", 0.0))
+        category = GO_EMOTIONS_MAP.get(hf_label, "Neutral")
+        return EmotionResult(
+            label=category,
+            emoji=EMOTION_EMOJI.get(category, "😐"),
+            score=score,
+            raw_label=hf_label,
+        )
+    except Exception:
+        return None
+
+
+async def detect_emotion(text: str) -> EmotionResult:
     """
-    Main entry point — Deep Learning with Keyword Fallback.
+    Main entry point — HF Inference API (low-memory default) or local pipeline
+    (when ENABLE_LOCAL_EMOTION_MODEL=true), with zero-RAM lexical fallback.
     """
-    if not text.strip():
+    if not text or not text.strip():
         return EmotionResult("Neutral", "😐", 0.0, "neutral")
 
-    # If no token or if API previously failed, use heuristic immediately
-    if not HF_TOKEN or HF_API_DISABLED:
+    token = os.getenv("HUGGINGFACE_TOKEN") or os.getenv("HF_TOKEN") or HF_TOKEN
+
+    if _is_low_memory_mode():
+        if token and not HF_API_DISABLED:
+            api_result = await _detect_emotion_hf_api(text, token)
+            if api_result is not None:
+                return api_result
+        return detect_emotion_heuristic(text)
+
+    if not token or HF_API_DISABLED:
         return detect_emotion_heuristic(text)
 
     try:
-        # Use local transformers pipeline. Load it in a background thread to avoid blocking loop.
         pipe = await asyncio.to_thread(get_emotion_pipeline)
-        
-        if pipe and pipe not in ("FAILED", "NOT_INSTALLED"):
-            # Run the heavy inference in a background thread
+
+        if pipe and pipe not in ("FAILED", "NOT_INSTALLED", "DISABLED_LOW_MEMORY"):
             results = await asyncio.to_thread(pipe, text)
-            
-            if results:
-                # pipeline(top_k=1) returns either a list of lists (batch) or a list of dicts.
-                if isinstance(results, list) and isinstance(results[0], list):
-                    top_match = results[0][0]
-                elif isinstance(results, list) and isinstance(results[0], dict):
-                    top_match = results[0]
-                else:
-                    top_match = None
-                    
-                if top_match:
-                    hf_label = top_match["label"]
-                    score = top_match["score"]
-                    
-                    category = GO_EMOTIONS_MAP.get(hf_label, "Neutral")
-                    print(f"[Local HF Emotion] Detected '{hf_label}' -> '{category}' ({score:.2f})")
-                    
-                    return EmotionResult(
-                        label=category,
-                        emoji=EMOTION_EMOJI.get(category, "😐"),
-                        score=float(score),
-                        raw_label=hf_label
-                    )
+            top_match = _parse_hf_top_match(results)
+            if top_match:
+                hf_label = str(top_match["label"]).lower()
+                score = float(top_match["score"])
+                category = GO_EMOTIONS_MAP.get(hf_label, "Neutral")
+                print(f"[Local HF Emotion] Detected '{hf_label}' -> '{category}' ({score:.2f})")
+                return EmotionResult(
+                    label=category,
+                    emoji=EMOTION_EMOJI.get(category, "😐"),
+                    score=score,
+                    raw_label=hf_label,
+                )
     except Exception as e:
         print(f"[Local HF Emotion] Unexpected error: {e}, falling back.")
-        
+
     return detect_emotion_heuristic(text)
 
 if __name__ == "__main__":

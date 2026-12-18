@@ -10,10 +10,13 @@ Aggregates information from ALL user-related PostgreSQL tables into ONE structur
 7. user_goals & user_journals (Therapeutic goal statuses, reflective entries)
 """
 
+import copy
+import re
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -174,6 +177,39 @@ class UnifiedCognitiveProfile:
         return full_block
 
 
+_CONTEXT_CACHE_TTL_SECONDS = 20.0
+_CONTEXT_CACHE_MAX_SIZE = 500
+_CONTEXT_CACHE_LOCK = threading.Lock()
+_CONTEXT_CACHE: Dict[Tuple[int, Optional[int]], Tuple[float, Dict[str, Any]]] = {}
+
+
+def invalidate_context_cache(user_id: Optional[int] = None, session_id: Optional[int] = None) -> None:
+    """Invalidate cached DB context snapshots for a user/session or all entries."""
+    with _CONTEXT_CACHE_LOCK:
+        if user_id is None and session_id is None:
+            _CONTEXT_CACHE.clear()
+            return
+        keys_to_drop = [
+            k for k in _CONTEXT_CACHE
+            if (user_id is None or k[0] == user_id) and (session_id is None or k[1] == session_id)
+        ]
+        for k in keys_to_drop:
+            _CONTEXT_CACHE.pop(k, None)
+
+
+def _prune_context_cache(now: float) -> None:
+    if len(_CONTEXT_CACHE) <= _CONTEXT_CACHE_MAX_SIZE:
+        return
+    expired = [k for k, (exp, _) in _CONTEXT_CACHE.items() if exp <= now]
+    for k in expired:
+        _CONTEXT_CACHE.pop(k, None)
+    if len(_CONTEXT_CACHE) > _CONTEXT_CACHE_MAX_SIZE:
+        # Drop oldest entries
+        sorted_keys = sorted(_CONTEXT_CACHE.items(), key=lambda kv: kv[1][0])
+        for k, _ in sorted_keys[: len(_CONTEXT_CACHE) - _CONTEXT_CACHE_MAX_SIZE + 50]:
+            _CONTEXT_CACHE.pop(k, None)
+
+
 class UnifiedCognitiveContextEngine:
     """
     Unified Context Aggregation Engine.
@@ -182,6 +218,267 @@ class UnifiedCognitiveContextEngine:
     - Tier 2: Short-Term (Recent Times / Past Sessions)
     - Tier 3: Long-Term (Deep Past Spoken Content & Core Facts)
     """
+
+    @staticmethod
+    def _build_snapshot_from_parts(
+        identity_row: Any,
+        past_summaries: List[Any],
+        memories: List[Any],
+        past_user_msg_texts: List[str],
+    ) -> Dict[str, Any]:
+        snap: Dict[str, Any] = {
+            "language": "en-IN",
+            "preferred_name": "Friend",
+            "conversation_style": "Warm & Empathetic",
+            "communication_mode": "Both",
+            "onboarding_summary": "",
+            "current_session_goal": None,
+            "current_session_emotion": None,
+            "recent_session_summaries": [],
+            "living_context_summary": None,
+            "active_goals": [],
+            "unresolved_topics": [],
+            "recent_emotional_trend": None,
+            "relationships": [],
+            "long_term_preferences": [],
+            "habits_and_routines": [],
+            "emotional_triggers": [],
+            "personal_facts": [],
+            "past_user_msg_texts": past_user_msg_texts,
+        }
+
+        if identity_row is not None:
+            (
+                u_lang,
+                u_name,
+                up_pref_name,
+                ob_pref_name,
+                ob_lang,
+                ob_style,
+                ob_mode,
+                ob_summary,
+                lc_summary,
+                lc_themes,
+                lc_unresolved,
+                lc_baseline,
+                sess_goal,
+                sess_emotion,
+            ) = identity_row
+
+            if u_lang:
+                snap["language"] = u_lang
+            if u_name:
+                snap["preferred_name"] = u_name
+            if up_pref_name:
+                snap["preferred_name"] = up_pref_name
+            if ob_pref_name:
+                snap["preferred_name"] = ob_pref_name
+            if ob_lang:
+                snap["language"] = ob_lang
+            if ob_style:
+                snap["conversation_style"] = ob_style
+            if ob_mode:
+                snap["communication_mode"] = ob_mode
+            if ob_summary:
+                snap["onboarding_summary"] = ob_summary
+
+            if lc_summary:
+                snap["living_context_summary"] = lc_summary
+            if lc_themes:
+                snap["active_goals"].extend(lc_themes)
+            if lc_unresolved:
+                snap["unresolved_topics"].extend(lc_unresolved)
+            if lc_baseline:
+                snap["recent_emotional_trend"] = lc_baseline
+
+            if sess_goal:
+                snap["current_session_goal"] = sess_goal
+            if sess_emotion:
+                snap["current_session_emotion"] = sess_emotion
+
+        for s in past_summaries:
+            topics_str = ", ".join(str(x) for x in s.main_topics) if s.main_topics else "General conversation"
+            notes_str = s.important_context or ""
+            unres_str = f" | Follow-up: {', '.join(str(x) for x in s.unresolved_topics)}" if s.unresolved_topics else ""
+            created_str = s.created_at.strftime("%b %d") if s.created_at else "Earlier session"
+            summary_formatted = f"[{created_str}]: Topics: {topics_str}. Notes: {notes_str}{unres_str}".strip()
+            snap["recent_session_summaries"].append(summary_formatted)
+
+        seen_facts: Set[str] = set()
+        for m in memories:
+            content_clean = (m.content or "").strip()
+            if not content_clean:
+                continue
+            norm_content = content_clean.lower()
+            if norm_content in seen_facts:
+                continue
+            seen_facts.add(norm_content)
+
+            mtype = (m.memory_type or "").lower()
+            if "relationship" in mtype:
+                snap["relationships"].append(content_clean)
+            elif "preference" in mtype:
+                snap["long_term_preferences"].append(content_clean)
+            elif "goal" in mtype:
+                snap["active_goals"].append(content_clean)
+            elif "habit" in mtype:
+                snap["habits_and_routines"].append(content_clean)
+            elif "trigger" in mtype:
+                snap["emotional_triggers"].append(content_clean)
+            else:
+                snap["personal_facts"].append(content_clean)
+
+        return snap
+
+    @staticmethod
+    def _query_identity_row(db: Session, user_id: int, session_id: Optional[int]) -> Any:
+        from sqlalchemy import literal
+        from core.database.models import (
+            LivingUserContext, User, UserOnboarding, UserProfile, Session as DBSession
+        )
+        if session_id:
+            return (
+                db.query(
+                    User.preferred_language,
+                    User.username,
+                    UserProfile.preferred_name,
+                    UserOnboarding.preferred_name,
+                    UserOnboarding.language,
+                    UserOnboarding.conversation_style,
+                    UserOnboarding.communication_mode,
+                    UserOnboarding.summary,
+                    LivingUserContext.compact_summary,
+                    LivingUserContext.active_themes,
+                    LivingUserContext.unresolved_topics,
+                    LivingUserContext.emotional_baseline,
+                    DBSession.conversation_goal,
+                    DBSession.dominant_emotion,
+                )
+                .select_from(User)
+                .outerjoin(UserProfile, UserProfile.user_id == User.id)
+                .outerjoin(UserOnboarding, UserOnboarding.user_id == User.id)
+                .outerjoin(LivingUserContext, LivingUserContext.user_id == User.id)
+                .outerjoin(DBSession, (DBSession.id == session_id) & (DBSession.user_id == User.id))
+                .filter(User.id == user_id)
+                .first()
+            )
+        return (
+            db.query(
+                User.preferred_language,
+                User.username,
+                UserProfile.preferred_name,
+                UserOnboarding.preferred_name,
+                UserOnboarding.language,
+                UserOnboarding.conversation_style,
+                UserOnboarding.communication_mode,
+                UserOnboarding.summary,
+                LivingUserContext.compact_summary,
+                LivingUserContext.active_themes,
+                LivingUserContext.unresolved_topics,
+                LivingUserContext.emotional_baseline,
+                literal(None),
+                literal(None),
+            )
+            .select_from(User)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .outerjoin(UserOnboarding, UserOnboarding.user_id == User.id)
+            .outerjoin(LivingUserContext, LivingUserContext.user_id == User.id)
+            .filter(User.id == user_id)
+            .first()
+        )
+
+    @staticmethod
+    def _query_past_summaries(db: Session, user_id: int, session_id: Optional[int]) -> List[Any]:
+        from core.database.models import SessionSummary
+        summary_query = db.query(SessionSummary).filter(SessionSummary.user_id == user_id)
+        if session_id:
+            summary_query = summary_query.filter(SessionSummary.session_id != session_id)
+        return summary_query.order_by(SessionSummary.created_at.desc()).limit(3).all()
+
+    @staticmethod
+    def _query_memories(db: Session, user_id: int) -> List[Any]:
+        from core.database.models import CompanionMemory
+        return (
+            db.query(CompanionMemory)
+            .filter(CompanionMemory.user_id == user_id)
+            .order_by(CompanionMemory.importance_score.desc(), CompanionMemory.created_at.desc())
+            .limit(100)
+            .all()
+        )
+
+    @staticmethod
+    def _query_past_user_messages(db: Session, user_id: int, session_id: Optional[int]) -> List[str]:
+        from core.database.models import Session as DBSession, Message as DBMessage
+        msg_query = (
+            db.query(DBMessage.content)
+            .join(DBSession, DBMessage.session_id == DBSession.id)
+            .filter(DBMessage.role == "user", DBSession.user_id == user_id)
+        )
+        if session_id:
+            msg_query = msg_query.filter(DBSession.id != session_id)
+        rows = msg_query.order_by(DBMessage.created_at.desc()).limit(60).all()
+        return [r[0].strip() for r in rows if r and r[0] and len(r[0].strip()) >= 15]
+
+    @staticmethod
+    def _apply_snapshot_and_episodic(
+        profile: UnifiedCognitiveProfile,
+        snap: Dict[str, Any],
+        user_id: int,
+        session_id: Optional[int],
+        query: str,
+    ) -> None:
+        from modules.memory.short_term import short_term_engine
+
+        profile.language = snap["language"]
+        profile.preferred_name = snap["preferred_name"]
+        profile.conversation_style = snap["conversation_style"]
+        profile.communication_mode = snap["communication_mode"]
+        profile.onboarding_summary = snap["onboarding_summary"]
+        profile.recent_session_summaries = list(snap["recent_session_summaries"])
+        profile.living_context_summary = snap["living_context_summary"]
+        profile.active_goals = list(snap["active_goals"])
+        profile.unresolved_topics = list(snap["unresolved_topics"])
+        profile.recent_emotional_trend = snap["recent_emotional_trend"]
+        profile.relationships = list(snap["relationships"])
+        profile.long_term_preferences = list(snap["long_term_preferences"])
+        profile.habits_and_routines = list(snap["habits_and_routines"])
+        profile.emotional_triggers = list(snap["emotional_triggers"])
+        profile.personal_facts = list(snap["personal_facts"])
+        profile.current_session_goal = snap["current_session_goal"]
+
+        # Tier 1: Live working memory (in-memory, 0ms)
+        if session_id:
+            st_session = short_term_engine.read_working_memory(session_id)
+            if st_session:
+                profile.current_session_topics = list(st_session.active_topics)
+                profile.current_session_emotion = st_session.current_emotion
+                profile.current_session_working_facts = [
+                    item.content for item in st_session.active_items
+                    if item.user_id == user_id and not item.is_expired
+                ]
+            if not profile.current_session_emotion and snap["current_session_emotion"]:
+                profile.current_session_emotion = snap["current_session_emotion"]
+
+        # Deep past content search (in-memory over cached recent user utterances)
+        if query and len(query.strip()) > 3:
+            clean_q = re.sub(r"[^\w\s]", " ", query.lower())
+            query_words = [
+                w for w in clean_q.split()
+                if len(w) >= 4 and w not in {
+                    "what", "when", "where", "which", "about", "there", "their", "remember", "think", "talked", "spoke"
+                }
+            ]
+            if query_words:
+                scored_past_msgs = []
+                for pm_content in snap["past_user_msg_texts"]:
+                    pm_lower = pm_content.lower()
+                    match_count = sum(1 for w in query_words if w in pm_lower)
+                    if match_count >= 1:
+                        scored_past_msgs.append((match_count, pm_content))
+                scored_past_msgs.sort(key=lambda x: x[0], reverse=True)
+                for _, content in scored_past_msgs[:3]:
+                    if content not in profile.historical_spoken_content:
+                        profile.historical_spoken_content.append(content)
 
     def build_context(
         self,
@@ -194,152 +491,27 @@ class UnifiedCognitiveContextEngine:
         profile = UnifiedCognitiveProfile(user_id=user_id, current_session_id=session_id)
 
         try:
-            from core.database.models import (
-                LivingUserContext, CompanionMemory, User, UserOnboarding,
-                UserProfile, SessionSummary, Session as DBSession, Message as DBMessage
-            )
-            from modules.memory.short_term import short_term_engine
-            
-            # ── 1. Fetch User Identity & Onboarding ─────────────────────────
-            user = db.query(User).filter(User.id == user_id).first()
-            if user:
-                profile.language = user.preferred_language or "en-IN"
-                profile.preferred_name = user.username
-            
-            user_profile = db.query(UserProfile).filter(UserProfile.user_id == user_id).first()
-            if user_profile and user_profile.preferred_name:
-                profile.preferred_name = user_profile.preferred_name
-                
-            onboarding = db.query(UserOnboarding).filter(UserOnboarding.user_id == user_id).first()
-            if onboarding:
-                if onboarding.preferred_name:
-                    profile.preferred_name = onboarding.preferred_name
-                if onboarding.language:
-                    profile.language = onboarding.language
-                if onboarding.conversation_style:
-                    profile.conversation_style = onboarding.conversation_style
-                if onboarding.communication_mode:
-                    profile.communication_mode = onboarding.communication_mode
-                if onboarding.summary:
-                    profile.onboarding_summary = onboarding.summary
+            cache_key = (user_id, session_id)
+            now = time.monotonic()
+            snap = None
+            with _CONTEXT_CACHE_LOCK:
+                cached = _CONTEXT_CACHE.get(cache_key)
+                if cached and cached[0] > now:
+                    snap = cached[1]
 
-            # ── 2. TIER 1: Fetch Episodic Memory (Current Active Session) ───
-            if session_id:
-                st_session = short_term_engine.read_working_memory(session_id)
-                if st_session:
-                    profile.current_session_topics = list(st_session.active_topics)
-                    profile.current_session_emotion = st_session.current_emotion
-                    profile.current_session_working_facts = [
-                        item.content for item in st_session.active_items
-                        if item.user_id == user_id and not item.is_expired
-                    ]
-                
-                # Check current session record for goal / emotion
-                cur_sess_db = db.query(DBSession).filter(DBSession.id == session_id).first()
-                if cur_sess_db:
-                    if cur_sess_db.conversation_goal:
-                        profile.current_session_goal = cur_sess_db.conversation_goal
-                    if not profile.current_session_emotion and cur_sess_db.dominant_emotion:
-                        profile.current_session_emotion = cur_sess_db.dominant_emotion
+            if snap is None:
+                identity_row = self._query_identity_row(db, user_id, session_id)
+                past_summaries = self._query_past_summaries(db, user_id, session_id)
+                memories = self._query_memories(db, user_id)
+                past_user_msg_texts = self._query_past_user_messages(db, user_id, session_id)
+                snap = self._build_snapshot_from_parts(
+                    identity_row, past_summaries, memories, past_user_msg_texts
+                )
+                with _CONTEXT_CACHE_LOCK:
+                    _prune_context_cache(now)
+                    _CONTEXT_CACHE[cache_key] = (now + _CONTEXT_CACHE_TTL_SECONDS, snap)
 
-            # ── 3. TIER 2: Fetch Short-Term Memory (Recent Times / Past Sessions) ─
-            # Load up to 3 most recent session summaries (excluding current session)
-            summary_query = db.query(SessionSummary).filter(SessionSummary.user_id == user_id)
-            if session_id:
-                summary_query = summary_query.filter(SessionSummary.session_id != session_id)
-            
-            past_summaries = summary_query.order_by(SessionSummary.created_at.desc()).limit(3).all()
-            for s in past_summaries:
-                topics_str = ", ".join(str(x) for x in s.main_topics) if s.main_topics else "General conversation"
-                notes_str = s.important_context or ""
-                unres_str = f" | Follow-up: {', '.join(str(x) for x in s.unresolved_topics)}" if s.unresolved_topics else ""
-                created_str = s.created_at.strftime("%b %d") if s.created_at else "Earlier session"
-                summary_formatted = f"[{created_str}]: Topics: {topics_str}. Notes: {notes_str}{unres_str}".strip()
-                profile.recent_session_summaries.append(summary_formatted)
-
-            living_ctx = db.query(LivingUserContext).filter(LivingUserContext.user_id == user_id).first()
-            if living_ctx:
-                if living_ctx.compact_summary:
-                    profile.living_context_summary = living_ctx.compact_summary
-                if living_ctx.active_themes:
-                    profile.active_goals.extend(living_ctx.active_themes)
-                if living_ctx.unresolved_topics:
-                    profile.unresolved_topics.extend(living_ctx.unresolved_topics)
-                if living_ctx.emotional_baseline:
-                    profile.recent_emotional_trend = living_ctx.emotional_baseline
-
-            # ── 4. TIER 3: Fetch Long-Term Memory (Facts, Traits & Deep History) ─
-            recent_mems = db.query(CompanionMemory).filter(
-                CompanionMemory.user_id == user_id
-            ).order_by(CompanionMemory.created_at.desc()).limit(50).all()
-
-            top_importance_mems = db.query(CompanionMemory).filter(
-                CompanionMemory.user_id == user_id
-            ).order_by(CompanionMemory.importance_score.desc(), CompanionMemory.created_at.desc()).limit(50).all()
-            
-            seen_facts: Set[str] = set()
-            for m in recent_mems + top_importance_mems:
-                content_clean = m.content.strip()
-                if not content_clean:
-                    continue
-                norm_content = content_clean.lower()
-                if norm_content in seen_facts:
-                    continue
-                seen_facts.add(norm_content)
-
-                mtype = (m.memory_type or "").lower()
-                if "relationship" in mtype:
-                    profile.relationships.append(content_clean)
-                elif "preference" in mtype:
-                    profile.long_term_preferences.append(content_clean)
-                elif "goal" in mtype:
-                    profile.active_goals.append(content_clean)
-                elif "habit" in mtype:
-                    profile.habits_and_routines.append(content_clean)
-                elif "trigger" in mtype:
-                    profile.emotional_triggers.append(content_clean)
-                else:
-                    profile.personal_facts.append(content_clean)
-
-            # ── 5. Deep Past Content Search (Historical Statements Spoken Long Back) ─
-            if query and len(query.strip()) > 3:
-                import re
-                clean_q = re.sub(r"[^\w\s]", " ", query.lower())
-                query_words = [w for w in clean_q.split() if len(w) >= 4 and w not in {
-                    "what", "when", "where", "which", "about", "there", "their", "remember", "think", "talked", "spoke"
-                }]
-                
-                if query_words:
-                    # Query user messages from older sessions
-                    msg_query = db.query(DBMessage).filter(
-                        DBMessage.role == "user"
-                    )
-                    if session_id:
-                        # Find messages from other sessions belonging to this user
-                        msg_query = msg_query.join(DBSession, DBMessage.session_id == DBSession.id).filter(
-                            DBSession.user_id == user_id,
-                            DBSession.id != session_id
-                        )
-                    else:
-                        msg_query = msg_query.join(DBSession, DBMessage.session_id == DBSession.id).filter(
-                            DBSession.user_id == user_id
-                        )
-
-                    past_user_msgs = msg_query.order_by(DBMessage.created_at.desc()).limit(60).all()
-                    scored_past_msgs = []
-                    for pm in past_user_msgs:
-                        pm_content = pm.content.strip()
-                        if len(pm_content) < 15:
-                            continue
-                        pm_lower = pm_content.lower()
-                        match_count = sum(1 for w in query_words if w in pm_lower)
-                        if match_count >= 1:
-                            scored_past_msgs.append((match_count, pm_content))
-
-                    scored_past_msgs.sort(key=lambda x: x[0], reverse=True)
-                    for _, content in scored_past_msgs[:3]:
-                        if content not in profile.historical_spoken_content:
-                            profile.historical_spoken_content.append(content)
+            self._apply_snapshot_and_episodic(profile, snap, user_id, session_id, query)
 
         except Exception as e:
             print(f"[UnifiedCognitiveContextEngine] Error building 3-tier profile: {e}")
@@ -356,23 +528,45 @@ class UnifiedCognitiveContextEngine:
     ) -> UnifiedCognitiveProfile:
         import asyncio
         start_time = time.time()
-        
-        from core.database.models import SessionLocal
-        
-        def _build_sync():
-            t0 = time.time()
-            with SessionLocal() as db:
-                t_acquire = time.time() - t0
-                t1 = time.time()
-                prof = self.build_context(db, user_id, session_id, query)
-                t_query = time.time() - t1
-                prof.db_acquire_ms = round(t_acquire * 1000, 2)
-                prof.query_total_ms = round(t_query * 1000, 2)
-                return prof
-                
-        profile = await asyncio.to_thread(_build_sync)
+        profile = UnifiedCognitiveProfile(user_id=user_id, current_session_id=session_id)
+
+        try:
+            cache_key = (user_id, session_id)
+            now = time.monotonic()
+            snap = None
+            with _CONTEXT_CACHE_LOCK:
+                cached = _CONTEXT_CACHE.get(cache_key)
+                if cached and cached[0] > now:
+                    snap = cached[1]
+
+            if snap is None:
+                from core.database.models import SessionLocal
+
+                def _run_with_session(fn, *args):
+                    with SessionLocal() as db:
+                        return fn(db, *args)
+
+                t0 = time.time()
+                identity_row, past_summaries, memories, past_user_msg_texts = await asyncio.gather(
+                    asyncio.to_thread(_run_with_session, self._query_identity_row, user_id, session_id),
+                    asyncio.to_thread(_run_with_session, self._query_past_summaries, user_id, session_id),
+                    asyncio.to_thread(_run_with_session, self._query_memories, user_id),
+                    asyncio.to_thread(_run_with_session, self._query_past_user_messages, user_id, session_id),
+                )
+                profile.query_total_ms = round((time.time() - t0) * 1000, 2)
+                snap = self._build_snapshot_from_parts(
+                    identity_row, past_summaries, memories, past_user_msg_texts
+                )
+                with _CONTEXT_CACHE_LOCK:
+                    _prune_context_cache(now)
+                    _CONTEXT_CACHE[cache_key] = (now + _CONTEXT_CACHE_TTL_SECONDS, snap)
+
+            self._apply_snapshot_and_episodic(profile, snap, user_id, session_id, query)
+        except Exception as e:
+            print(f"[UnifiedCognitiveContextEngine] Error building async 3-tier profile: {e}")
+
         if user_language:
             profile.language = user_language
-            
+
         profile.assembly_duration_ms = round((time.time() - start_time) * 1000, 2)
         return profile

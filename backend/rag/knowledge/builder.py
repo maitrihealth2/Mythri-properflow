@@ -18,33 +18,27 @@ load_dotenv(_BASE / ".env.local", override=True)
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-import chromadb
-from chromadb.utils import embedding_functions
-
-try:
-    import pymupdf as fitz
-except ImportError:
-    try:
-        import fitz
-    except ImportError:
-        fitz = None
-
-try:
-    import docx
-except ImportError:
-    docx = None
-
-try:
-    from langchain_text_splitters import RecursiveCharacterTextSplitter
-except ImportError:
-    RecursiveCharacterTextSplitter = None
-
 DOCS_DIR = os.path.join(os.path.dirname(__file__), "docs")
 CHROMA_DIR = os.path.join(os.path.dirname(__file__), "chroma_db")
 COLLECTION_NAME = "therapy_knowledge_v2"
 
 
+def _is_low_memory_mode() -> bool:
+    if os.getenv("RENDER", "").strip().lower() == "true":
+        return True
+    if os.getenv("LOW_MEMORY_MODE", "").strip().lower() == "true":
+        return True
+    return os.getenv("ENABLE_LOCAL_RAG", "").strip().lower() != "true"
+
+
 def extract_text_from_pdf(filepath: str) -> str:
+    try:
+        import pymupdf as fitz
+    except ImportError:
+        try:
+            import fitz
+        except ImportError:
+            fitz = None
     if not fitz:
         print("PyMuPDF (pymupdf) is not installed. Skipping PDF.")
         return ""
@@ -56,6 +50,10 @@ def extract_text_from_pdf(filepath: str) -> str:
 
 
 def extract_text_from_docx(filepath: str) -> str:
+    try:
+        import docx
+    except ImportError:
+        docx = None
     if not docx:
         print("python-docx is not installed. Skipping DOCX.")
         return ""
@@ -70,6 +68,10 @@ def extract_text_from_docx(filepath: str) -> str:
 
 
 def chunk_text(text: str) -> list[str]:
+    try:
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
+    except ImportError:
+        RecursiveCharacterTextSplitter = None
     if RecursiveCharacterTextSplitter:
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=500,
@@ -179,14 +181,16 @@ def build_knowledge_base():
             print(f"[RAG] Directory reset note: {e}")
 
     try:
+        import chromadb
+        from chromadb.config import Settings
+        from chromadb.utils import embedding_functions
         print("[RAG] Initializing local ONNX DefaultEmbeddingFunction...")
-        embedding_fn = chromadb.utils.embedding_functions.DefaultEmbeddingFunction()
+        embedding_fn = embedding_functions.DefaultEmbeddingFunction()
     except Exception as e:
         print(f"[WARNING] Could not initialize EmbeddingFunction: {e}")
         print("[WARNING] Skipping RAG build.")
         return None
 
-    from chromadb.config import Settings
     client = chromadb.PersistentClient(
         path=CHROMA_DIR,
         settings=Settings(anonymized_telemetry=False)
@@ -288,6 +292,11 @@ def ensure_knowledge_base_built(force: bool = False):
     global _init_completed
     if _init_completed and not force:
         print("[RAG] Knowledge base already initialized in this process. Skipping.")
+        return None
+
+    if not force and _is_low_memory_mode():
+        print("[RAG] Low-memory mode active; skipping ChromaDB build on startup.")
+        _init_completed = True
         return None
 
     if not force and is_knowledge_base_up_to_date():

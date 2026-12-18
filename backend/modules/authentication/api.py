@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 import time
 from fastapi import APIRouter, Depends, HTTPException, Response, Request as FastAPIRequest
@@ -6,7 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from pydantic import BaseModel, Field, EmailStr
 
-from core.database.models import get_db, User, UserOnboarding, UserProfile
+from core.database.models import get_db, SessionLocal, User, UserOnboarding, UserProfile
 from modules.authentication.service import (
     hash_password, verify_password,
     create_access_token, create_refresh_token,
@@ -188,7 +189,7 @@ async def register(req: RegisterRequest, response: Response, db: Session = Depen
         raise HTTPException(status_code=500, detail="Registration failed. Please try again.")
 
 @router.post("/login", response_model=TokenResponse)
-async def login(request: FastAPIRequest, req: LoginRequest, response: Response, db: Session = Depends(get_db)):
+async def login(request: FastAPIRequest, req: LoginRequest, response: Response):
     from providers.firebase.firebase_rest import firebase_client
     from security.sentinel import sentinel
     from core.middleware.security import _get_real_ip
@@ -200,94 +201,144 @@ async def login(request: FastAPIRequest, req: LoginRequest, response: Response, 
         sentinel.record_event(client_ip, "LOGIN_FAILED", req.email)
         raise e
 
-    user = db.query(User).filter(User.email == req.email).first()
-    if not user:
+    def _complete_login_db():
+        with SessionLocal() as db:
+            row = (
+                db.query(
+                    User.id,
+                    User.username,
+                    User.is_active,
+                    User.waitlist_status,
+                    User.waitlist_number,
+                    UserOnboarding.is_completed,
+                )
+                .outerjoin(UserOnboarding, UserOnboarding.user_id == User.id)
+                .filter(User.email == req.email)
+                .first()
+            )
+            if not row:
+                return None
+
+            user_id, username, is_active, waitlist_status, waitlist_number, onboarding_completed = row
+            if not is_active:
+                raise HTTPException(status_code=403, detail="You are not allowed to access right now")
+
+            token = create_access_token({"user_id": user_id, "username": username})
+            refresh_str, refresh_jti, refresh_family = create_refresh_token({"user_id": user_id, "username": username})
+            store_refresh_token(db, user_id, refresh_jti, refresh_family)
+            needs_onboarding = True if onboarding_completed is None else (not onboarding_completed)
+            return token, refresh_str, username, needs_onboarding, waitlist_status, waitlist_number
+
+    result = await asyncio.to_thread(_complete_login_db)
+    if result is None:
         sentinel.record_event(client_ip, "LOGIN_FAILED", req.email)
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    if not user.is_active:
-        raise HTTPException(status_code=403, detail="You are not allowed to access right now")
 
-    token = create_access_token({"user_id": user.id, "username": user.username})
-    refresh_str, refresh_jti, refresh_family = create_refresh_token({"user_id": user.id, "username": user.username})
-    store_refresh_token(db, user.id, refresh_jti, refresh_family)
+    token, refresh_str, username, needs_onboarding, waitlist_status, waitlist_number = result
     set_refresh_cookie(response, refresh_str)
 
-    needs_onboarding = check_needs_onboarding(db, user.id)
     return TokenResponse(
         access_token=token,
-        username=user.username,
+        username=username,
         needs_onboarding=needs_onboarding,
-        waitlist_status=user.waitlist_status or "approved",
-        waitlist_number=user.waitlist_number
+        waitlist_status=waitlist_status or "approved",
+        waitlist_number=waitlist_number
     )
 
+
+_GOOGLE_HTTP_CLIENT = None
+
+
+def _get_google_http_client():
+    global _GOOGLE_HTTP_CLIENT
+    if _GOOGLE_HTTP_CLIENT is None:
+        import httpx
+        _GOOGLE_HTTP_CLIENT = httpx.AsyncClient(timeout=15.0)
+    return _GOOGLE_HTTP_CLIENT
+
+
 @router.post("/google", response_model=TokenResponse)
-async def google_login(req: GoogleLoginRequest, response: Response, db: Session = Depends(get_db)):
+async def google_login(req: GoogleLoginRequest, response: Response):
     from providers.firebase.firebase_rest import FIREBASE_API_KEY
     import httpx
-    
+
     url = f"https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={FIREBASE_API_KEY}"
     payload = {"idToken": req.idToken}
-    
-    async with httpx.AsyncClient() as client:
+
+    client = _get_google_http_client()
+    try:
         resp = await client.post(url, json=payload)
-        data = resp.json()
-        
-        if not resp.is_success or "users" not in data or len(data["users"]) == 0:
-            raise HTTPException(status_code=401, detail="Invalid Google token")
-            
-        google_user = data["users"][0]
-        email = google_user.get("email")
-        display_name = google_user.get("displayName", "User")
-        
-        if not email:
-            raise HTTPException(status_code=400, detail="Google account has no email")
-            
-        user = db.query(User).filter(User.email == email).first()
-        
-        if user and not user.is_active:
-            raise HTTPException(status_code=403, detail="You are not allowed to access right now")
-        
-        if not user:
-            base_username = display_name.replace(" ", "").lower()
-            if not base_username:
-                base_username = email.split("@")[0]
-            
-            username = base_username
-            counter = 1
-            while db.query(User).filter(User.username == username).first():
-                username = f"{base_username}{counter}"
-                counter += 1
-                
-            highest_number = db.query(func.coalesce(func.max(User.waitlist_number), 0)).scalar() or 0
-            next_waitlist_number = highest_number + 1
+    except httpx.RequestError:
+        raise HTTPException(status_code=503, detail="Authentication service temporarily unavailable. Please try again.")
+    data = resp.json()
 
-            user = User(
-                username=username,
-                email=email,
-                hashed_password="firebase_google_managed",
-                preferred_language="en-IN",
-                is_active=True,
-                waitlist_status="waitlisted",
-                waitlist_number=next_waitlist_number
-            )
-            db.add(user)
-            db.commit()
-            db.refresh(user)
-            
-        token = create_access_token({"user_id": user.id, "username": user.username})
-        refresh_str, refresh_jti, refresh_family = create_refresh_token({"user_id": user.id, "username": user.username})
-        store_refresh_token(db, user.id, refresh_jti, refresh_family)
-        set_refresh_cookie(response, refresh_str)
+    if not resp.is_success or "users" not in data or len(data["users"]) == 0:
+        raise HTTPException(status_code=401, detail="Invalid Google token")
 
-        needs_onboarding = check_needs_onboarding(db, user.id)
-        return TokenResponse(
-            access_token=token,
-            username=user.username,
-            needs_onboarding=needs_onboarding,
-            waitlist_status=user.waitlist_status or "approved",
-            waitlist_number=user.waitlist_number
-        )
+    google_user = data["users"][0]
+    email = google_user.get("email")
+    display_name = google_user.get("displayName", "User")
+
+    if not email:
+        raise HTTPException(status_code=400, detail="Google account has no email")
+
+    def _complete_google_db():
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == email).first()
+
+            if user and not user.is_active:
+                raise HTTPException(status_code=403, detail="You are not allowed to access right now")
+
+            if not user:
+                base_username = display_name.replace(" ", "").lower()
+                if not base_username:
+                    base_username = email.split("@")[0]
+
+                username = base_username
+                counter = 1
+                while db.query(User).filter(User.username == username).first():
+                    username = f"{base_username}{counter}"
+                    counter += 1
+
+                highest_number = db.query(func.coalesce(func.max(User.waitlist_number), 0)).scalar() or 0
+                next_waitlist_number = highest_number + 1
+
+                user = User(
+                    username=username,
+                    email=email,
+                    hashed_password="firebase_google_managed",
+                    preferred_language="en-IN",
+                    is_active=True,
+                    waitlist_status="waitlisted",
+                    waitlist_number=next_waitlist_number
+                )
+                db.add(user)
+                db.commit()
+                db.refresh(user)
+                needs_onboarding = True
+            else:
+                onboarding_completed = (
+                    db.query(UserOnboarding.is_completed)
+                    .filter(UserOnboarding.user_id == user.id)
+                    .scalar()
+                )
+                needs_onboarding = True if onboarding_completed is None else (not onboarding_completed)
+
+            token = create_access_token({"user_id": user.id, "username": user.username})
+            refresh_str, refresh_jti, refresh_family = create_refresh_token({"user_id": user.id, "username": user.username})
+            store_refresh_token(db, user.id, refresh_jti, refresh_family)
+            return token, refresh_str, user.username, needs_onboarding, user.waitlist_status, user.waitlist_number
+
+    token, refresh_str, username, needs_onboarding, waitlist_status, waitlist_number = await asyncio.to_thread(_complete_google_db)
+    set_refresh_cookie(response, refresh_str)
+
+    return TokenResponse(
+        access_token=token,
+        username=username,
+        needs_onboarding=needs_onboarding,
+        waitlist_status=waitlist_status or "approved",
+        waitlist_number=waitlist_number
+    )
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh_access_token(request: FastAPIRequest, response: Response, db: Session = Depends(get_db)):

@@ -20,7 +20,7 @@ if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 engine_kwargs = {
-    "pool_pre_ping": False,  # Rely on TCP keepalives + pool_recycle to avoid extra SELECT 1 RTT to Neon
+    "pool_pre_ping": True,  # Validate pooled connections before use to avoid stale Neon SSL disconnects
     "pool_reset_on_return": "rollback",
 }
 
@@ -32,7 +32,7 @@ else:
     engine_kwargs["pool_size"] = 20
     engine_kwargs["max_overflow"] = 20
     engine_kwargs["pool_timeout"] = 30
-    engine_kwargs["pool_recycle"] = 180
+    engine_kwargs["pool_recycle"] = 240
     engine_kwargs["connect_args"] = {
         "connect_timeout": 60,
         "keepalives": 1,

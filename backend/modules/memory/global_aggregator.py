@@ -177,7 +177,7 @@ class WholeDBUserAggregator:
                 "emotional_range": getattr(persona, "emotional_range", None),
             }
 
-        # 4. Fetch All Sessions with Messages & Emotions
+        # 4. Fetch All Sessions with Messages & Emotions (batched — no N+1 queries)
         db_sessions = db.query(DBSession).filter(
             DBSession.user_id == user_id
         ).order_by(DBSession.started_at.asc()).all()
@@ -186,54 +186,70 @@ class WholeDBUserAggregator:
         session_snapshots: List[AggregatedSessionSnapshot] = []
         total_msgs = 0
 
-        for s in db_sessions:
-            messages = db.query(DBMessage).options(
-                joinedload(DBMessage.emotion)
-            ).filter(
-                DBMessage.session_id == s.id
-            ).order_by(DBMessage.created_at.asc()).all()
+        if db_sessions:
+            from collections import defaultdict
+            session_ids = [s.id for s in db_sessions]
 
-            total_msgs += len(messages)
-            
-            user_utterances = []
-            assistant_utterances = []
-            emotions = []
-
-            for m in messages:
-                if m.role == "user":
-                    user_utterances.append(m.content)
-                    if m.emotion:
-                        emotions.append({
-                            "label": m.emotion.emotion_label,
-                            "score": m.emotion.score,
-                            "created_at": m.created_at.isoformat() if m.created_at else None
-                        })
-                else:
-                    assistant_utterances.append(m.content)
-
-            # Check for existing session summary
-            summary_row = db.query(SessionSummary).filter(SessionSummary.session_id == s.id).first()
-            summary_dict = None
-            if summary_row:
-                summary_dict = {
-                    "main_topics": summary_row.main_topics,
-                    "emotional_progression": summary_row.emotional_progression,
-                    "important_context": summary_row.important_context,
-                    "unresolved_topics": summary_row.unresolved_topics,
-                }
-
-            snapshot = AggregatedSessionSnapshot(
-                session_id=s.id,
-                session_token=s.session_token,
-                started_at=s.started_at.isoformat() if s.started_at else (s.created_at.isoformat() if s.created_at else None),
-                ended_at=s.ended_at.isoformat() if s.ended_at else None,
-                message_count=len(messages),
-                user_utterances=user_utterances,
-                assistant_utterances=assistant_utterances,
-                emotions_detected=emotions,
-                summary=summary_dict,
+            all_messages = (
+                db.query(DBMessage)
+                .options(joinedload(DBMessage.emotion))
+                .filter(DBMessage.session_id.in_(session_ids))
+                .order_by(DBMessage.session_id.asc(), DBMessage.created_at.asc())
+                .all()
             )
-            session_snapshots.append(snapshot)
+            messages_by_session = defaultdict(list)
+            for m in all_messages:
+                messages_by_session[m.session_id].append(m)
+
+            all_summaries = (
+                db.query(SessionSummary)
+                .filter(SessionSummary.session_id.in_(session_ids))
+                .all()
+            )
+            summaries_by_session = {row.session_id: row for row in all_summaries}
+
+            for s in db_sessions:
+                messages = messages_by_session.get(s.id, [])
+                total_msgs += len(messages)
+
+                user_utterances = []
+                assistant_utterances = []
+                emotions = []
+
+                for m in messages:
+                    if m.role == "user":
+                        user_utterances.append(m.content)
+                        if m.emotion:
+                            emotions.append({
+                                "label": m.emotion.emotion_label,
+                                "score": m.emotion.score,
+                                "created_at": m.created_at.isoformat() if m.created_at else None
+                            })
+                    else:
+                        assistant_utterances.append(m.content)
+
+                summary_row = summaries_by_session.get(s.id)
+                summary_dict = None
+                if summary_row:
+                    summary_dict = {
+                        "main_topics": summary_row.main_topics,
+                        "emotional_progression": summary_row.emotional_progression,
+                        "important_context": summary_row.important_context,
+                        "unresolved_topics": summary_row.unresolved_topics,
+                    }
+
+                snapshot = AggregatedSessionSnapshot(
+                    session_id=s.id,
+                    session_token=s.session_token,
+                    started_at=s.started_at.isoformat() if s.started_at else (s.created_at.isoformat() if s.created_at else None),
+                    ended_at=s.ended_at.isoformat() if s.ended_at else None,
+                    message_count=len(messages),
+                    user_utterances=user_utterances,
+                    assistant_utterances=assistant_utterances,
+                    emotions_detected=emotions,
+                    summary=summary_dict,
+                )
+                session_snapshots.append(snapshot)
 
         # 5. User Journals & Goals
         journals_list = []

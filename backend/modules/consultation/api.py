@@ -76,14 +76,39 @@ async def start_session(
     current_user: User = Depends(get_approved_user),
     db: Session = Depends(get_db),
 ):
-    def _create_session():
+    from core.database.models import SessionSummary
+
+    def _create_session_and_last_summary():
         token = str(uuid.uuid4())
         new_session = DBSession(user_id=current_user.id, session_token=token, channel="web")
-        db.add(new_session); db.commit(); db.refresh(new_session)
-        session_count = db.query(DBSession).filter(DBSession.user_id == current_user.id).count()
-        return new_session.id, token, session_count == 1
+        db.add(new_session)
+        db.commit()
+        db.refresh(new_session)
 
-    session_id, token, is_first = await asyncio.to_thread(_create_session)
+        has_prior = (
+            db.query(DBSession.id)
+            .filter(DBSession.user_id == current_user.id, DBSession.id != new_session.id)
+            .first()
+            is not None
+        )
+        summary_data = None
+        if has_prior:
+            last_sum = (
+                db.query(SessionSummary)
+                .filter(SessionSummary.user_id == current_user.id)
+                .order_by(SessionSummary.created_at.desc())
+                .first()
+            )
+            if last_sum:
+                summary_data = {
+                    "main_topics": last_sum.main_topics,
+                    "emotional_progression": last_sum.emotional_progression,
+                    "unresolved_topics": last_sum.unresolved_topics,
+                    "important_context": last_sum.important_context,
+                }
+        return new_session.id, token, (not has_prior), summary_data
+
+    session_id, token, is_first, last_summary = await asyncio.to_thread(_create_session_and_last_summary)
 
     # Initialize state tracker for this session
     tracker.init_session(session_id, is_first_session=is_first)
@@ -122,61 +147,50 @@ async def start_session(
         asyncio.create_task(_bg_check_prior_session())
 
     # ── Generate Dynamic Personalized Opening Message ────────────────────────
+    preferred_name = current_user.username
     try:
         from modules.memory.unified_context import UnifiedCognitiveContextEngine
         from providers.llm.router import llm_router
-        
+
         unified_engine = UnifiedCognitiveContextEngine()
-        
-        from core.database.models import SessionSummary
-        
-        async def _get_profile():
-            print('[DEBUG] Building context...', flush=True)
-            prof_task = unified_engine.build_context_async(user_id=current_user.id, user_language=current_user.preferred_language)
-            
-            def _get_summary():
-                from core.database.models import SessionLocal
-                with SessionLocal() as ldb:
-                    return ldb.query(SessionSummary).filter(SessionSummary.user_id == current_user.id).order_by(SessionSummary.created_at.desc()).first()
-            
-            print('[DEBUG] Getting summary...', flush=True)
-            summary_task = asyncio.to_thread(_get_summary)
-            prof, last_summary = await asyncio.gather(prof_task, summary_task)
-            print('[DEBUG] Done getting profile.', flush=True)
-            return prof, last_summary
-            
-        profile, last_summary = await _get_profile()
-        print('[DEBUG] Got profile.', flush=True)
-        unified_ctx_block = profile.to_formatted_context_block(is_greeting=True)
-        summary_block = f"\n[LAST SESSION SUMMARY]\nMain Topics: {last_summary.main_topics}\nEmotional Progression: {last_summary.emotional_progression}\nUnresolved: {last_summary.unresolved_topics}\n" if last_summary else ""
+        profile = await unified_engine.build_context_async(
+            user_id=current_user.id,
+            user_language=current_user.preferred_language,
+        )
+        preferred_name = profile.preferred_name or current_user.username
 
         if is_first:
             system_prompt = f"""You are Mythri, a warm, grounded, and deeply compassionate companion.
 Your presence is calming, safe, and completely non-judgmental.
 
-You are generating the very FIRST welcome message to {profile.preferred_name} who just completed onboarding and entered their sanctuary.
-1. Welcome them warmly and gently by their preferred name ({profile.preferred_name}).
+You are generating the very FIRST welcome message to {preferred_name} who just completed onboarding and entered their sanctuary.
+1. Welcome them warmly and gently by their preferred name ({preferred_name}).
 2. Create immediate comfort and safety: make them feel they can completely relax, slow down, and don't have to perform or explain themselves.
 3. Keep it warm, comforting, and concise (35-65 words max, 2-3 short sentences).
 4. End with a soft, open invitation (e.g. "Take a moment to settle in. Whenever you're ready, how is your day feeling so far?").
 5. Do NOT sound like an intake form, bot, or robotic questionnaire."""
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": f"USER NAME: {preferred_name}\n\n[Generate the warm first-session welcome message.]"},
+            ]
         else:
             recent_context_desc = ""
             if last_summary:
-                topics_str = ", ".join(last_summary.main_topics) if isinstance(last_summary.main_topics, list) else str(last_summary.main_topics or "")
+                raw_topics = last_summary.get("main_topics")
+                topics_str = ", ".join(raw_topics) if isinstance(raw_topics, list) else str(raw_topics or "")
                 recent_context_desc = f"\nRECENT MEMORY CONTEXT FROM PREVIOUS CHAT:\n• Topics discussed: {topics_str}\n"
-                if last_summary.important_context:
-                    recent_context_desc += f"• Key context: {last_summary.important_context}\n"
-                if last_summary.emotional_progression:
-                    recent_context_desc += f"• Emotional state: {last_summary.emotional_progression}\n"
+                if last_summary.get("important_context"):
+                    recent_context_desc += f"• Key context: {last_summary['important_context']}\n"
+                if last_summary.get("emotional_progression"):
+                    recent_context_desc += f"• Emotional state: {last_summary['emotional_progression']}\n"
             elif profile.living_context_summary:
                 recent_context_desc = f"\nRECENT MEMORY CONTEXT: {profile.living_context_summary}\n"
 
             system_prompt = f"""You are Mythri, a warm, genuine, and deeply caring companion.
 Your tone is calm, grounded, and comforting.
 
-You are generating the opening welcome message to {profile.preferred_name} as they return for a new session.
-1. Greet them warmly and lovingly by their preferred name ({profile.preferred_name}).
+You are generating the opening welcome message to {preferred_name} as they return for a new session.
+1. Greet them warmly and lovingly by their preferred name ({preferred_name}).
 2. Thoughtfully and naturally weave in a soft, caring nod to their recent conversation context or how they were doing in your last chat ({recent_context_desc.strip() if recent_context_desc else 'their recent journey'}).
    - Keep it subtle, natural, and empathetic (e.g., "Good to see you, [Name]. I was thinking about you and hoping things have felt a bit lighter since we last talked. How are you feeling today?").
    - Do NOT sound robotic or recite clinical bullet points. Speak like a real, attentive friend checking back in.
@@ -185,37 +199,35 @@ You are generating the opening welcome message to {profile.preferred_name} as th
 
             messages = [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": f"USER NAME: {profile.preferred_name}{recent_context_desc}\n\n[Generate the personalized, comforting opening greeting for this returning session.]"}
+                {"role": "user", "content": f"USER NAME: {preferred_name}{recent_context_desc}\n\n[Generate the personalized, comforting opening greeting for this returning session.]"},
             ]
-        
-        print('[DEBUG] Calling LLM generate...', flush=True)
-        initial_message = await llm_router.generate(messages, max_tokens=150, temperature=0.7)
-        print('[DEBUG] Got LLM response.', flush=True)
-        
+
+        initial_message = await asyncio.wait_for(
+            llm_router.generate(messages, max_tokens=150, temperature=0.7),
+            timeout=3.5,
+        )
+
         if not initial_message or not initial_message.strip():
             raise Exception("LLM router returned an empty response")
-            
-        def _save_message(msg_text: str):
-            from core.database.models import SessionLocal
-            with SessionLocal() as mdb:
-                ai_msg = Message(session_id=session_id, role="assistant", content=msg_text)
-                mdb.add(ai_msg)
-                mdb.commit()
-
-        asyncio.create_task(asyncio.to_thread(_save_message, initial_message))
 
     except Exception as e:
         print(f"[PERSONALIZED_GREETING_ERROR] {e}")
-        initial_message = f"Welcome back, {current_user.username}. Good to see you today."
+        if is_first:
+            initial_message = (
+                f"Welcome, {preferred_name}. I'm really glad you're here. "
+                "Take a moment to settle in—there's no rush at all. Whenever you're ready, how is your day feeling so far?"
+            )
+        else:
+            initial_message = f"Welcome back, {preferred_name}. Good to see you today. How are you feeling right now?"
 
-        def _save_fallback(msg_text: str):
-            from core.database.models import SessionLocal
-            with SessionLocal() as mdb:
-                ai_msg = Message(session_id=session_id, role="assistant", content=msg_text)
-                mdb.add(ai_msg)
-                mdb.commit()
+    def _save_message(msg_text: str):
+        from core.database.models import SessionLocal
+        with SessionLocal() as mdb:
+            ai_msg = Message(session_id=session_id, role="assistant", content=msg_text)
+            mdb.add(ai_msg)
+            mdb.commit()
 
-        asyncio.create_task(asyncio.to_thread(_save_fallback, initial_message))
+    asyncio.create_task(asyncio.to_thread(_save_message, initial_message))
 
     return StartSessionResponse(
         session_id=token,
@@ -250,10 +262,78 @@ async def send_message(
 
     crisis = check_for_crisis(req.message)
     if crisis.is_crisis:
-        session.is_crisis_flagged = True
-        session.risk_level = "critical"
-        session.risk_score = 1.0
-        db.commit()
+        def _flag_crisis_session():
+            session.is_crisis_flagged = True
+            session.risk_level = "critical"
+            session.risk_score = 1.0
+            db.commit()
+
+        await asyncio.to_thread(_flag_crisis_session)
+        tracker.set_crisis_risk(session.id, "High")
+        CommandCenter.log_ai("CRISIS_GATE", f"Pre-LLM crisis gate triggered for session={session.id}")
+
+        helplines_list = list(crisis.helplines or [])
+        helplines_text = "\n".join(f"• {h}" for h in helplines_list)
+        base_crisis_msg = crisis.response or (
+            "I am so deeply sorry you are feeling this way, but please know you are not alone right now. "
+            "Your life is valuable, and there is help available immediately. Please reach out to these emergency services:"
+        )
+        crisis_full_text = f"{base_crisis_msg}\n\n{helplines_text}" if helplines_text else base_crisis_msg
+
+        def _log_crisis_turn():
+            from core.database.models import SessionLocal
+            with SessionLocal() as cdb:
+                try:
+                    user_msg = Message(
+                        session_id=session.id,
+                        role="user",
+                        content=req.message,
+                        language=req.language,
+                        is_crisis_flagged=True,
+                    )
+                    cdb.add(user_msg)
+                    cdb.flush()
+
+                    cdb.add(RiskLog(
+                        session_id=session.id,
+                        message_id=user_msg.id,
+                        user_id=current_user.id,
+                        trigger_phrase=crisis.trigger_phrase or req.message[:200],
+                        system_response="Pre-LLM deterministic crisis gate triggered.",
+                        helpline_shown=True,
+                    ))
+
+                    ai_msg = Message(
+                        session_id=session.id,
+                        role="assistant",
+                        content=crisis_full_text,
+                        language=req.language,
+                        is_crisis_flagged=True,
+                    )
+                    cdb.add(ai_msg)
+                    cdb.commit()
+                except Exception as cerr:
+                    cdb.rollback()
+                    print(f"[CRISIS_GATE_LOG_ERROR] {cerr}")
+
+        asyncio.create_task(asyncio.to_thread(_log_crisis_turn))
+
+        async def _crisis_stream():
+            import json
+            yield json.dumps({
+                "type": "initial_metadata",
+                "is_crisis": True,
+                "helplines": helplines_list,
+                "emotion": "distress",
+                "emotion_emoji": "🆘",
+                "exercise_state": "idle",
+                "exercise_type": None,
+                "rag_used": False,
+            }) + "\n"
+            yield json.dumps({"type": "chunk", "text": crisis_full_text}) + "\n"
+            yield json.dumps({"type": "metadata", "full_text": crisis_full_text}) + "\n"
+
+        return StreamingResponse(_crisis_stream(), media_type="application/x-ndjson")
 
     # ── Cheap turn complexity classification (deterministic, zero LLM) ──────
     # Crisis result is already computed above and flows into the classifier.
@@ -500,57 +580,61 @@ async def send_message(
 
     async def post_process_message(final_text: str):
         from core.database.models import SessionLocal
-        bg_db = SessionLocal()
         try:
-            user_msg = Message(
-                session_id=session.id,
-                role="user",
-                content=req.message,
-                language=req.language,
-                is_crisis_flagged=bool(crisis.is_crisis)
-            )
-            bg_db.add(user_msg)
-            bg_db.flush()
-            
-            if crisis.is_crisis:
-                bg_db.add(RiskLog(
-                    session_id=session.id,
-                    message_id=user_msg.id,
-                    user_id=current_user.id,
-                    trigger_phrase=crisis.trigger_phrase or req.message[:200],
-                    system_response="AI intervened with extreme comfort.",
-                    helpline_shown=True,
-                ))
-            
-            if emotion and emotion.label:
-                bg_db.add(MessageEmotion(message_id=user_msg.id, emotion_label=emotion.label, score=emotion.score))
-                
-            from security.prompt_guard import scan_model_output
-            leak_check = scan_model_output(final_text)
-            safe_final_text = final_text
-            if not leak_check.is_safe:
-                print(f"[SYSTEM_LEAK_PREVENTED] {leak_check.reason}")
-                safe_final_text = "I am here to listen and support you. How can I best help you right now?"
+            def _persist_turn_messages():
+                with SessionLocal() as bg_db:
+                    user_msg = Message(
+                        session_id=session.id,
+                        role="user",
+                        content=req.message,
+                        language=req.language,
+                        is_crisis_flagged=bool(crisis.is_crisis)
+                    )
+                    bg_db.add(user_msg)
+                    bg_db.flush()
 
-            ai_msg = Message(
-                session_id=session.id,
-                role="assistant",
-                content=safe_final_text,
-                language=req.language,
-                is_crisis_flagged=False
-            )
-            bg_db.add(ai_msg)
-            bg_db.flush()
-            
-            runtime_state = case_file.get("runtime_state", {})
-            bg_db.add(ResponseMetadata(
-                message_id=ai_msg.id,
-                response_strategy=runtime_state.get("response_strategy", "LISTEN"),
-                reason_codes=runtime_state.get("reason_codes", []),
-                expected_effect=runtime_state.get("expected_effect", ""),
-                context_used=case_file
-            ))
-            bg_db.commit()
+                    if crisis.is_crisis:
+                        bg_db.add(RiskLog(
+                            session_id=session.id,
+                            message_id=user_msg.id,
+                            user_id=current_user.id,
+                            trigger_phrase=crisis.trigger_phrase or req.message[:200],
+                            system_response="AI intervened with extreme comfort.",
+                            helpline_shown=True,
+                        ))
+
+                    if emotion and emotion.label:
+                        bg_db.add(MessageEmotion(message_id=user_msg.id, emotion_label=emotion.label, score=emotion.score))
+
+                    from security.prompt_guard import scan_model_output
+                    leak_check = scan_model_output(final_text)
+                    safe_final_text = final_text
+                    if not leak_check.is_safe:
+                        print(f"[SYSTEM_LEAK_PREVENTED] {leak_check.reason}")
+                        safe_final_text = "I am here to listen and support you. How can I best help you right now?"
+
+                    ai_msg = Message(
+                        session_id=session.id,
+                        role="assistant",
+                        content=safe_final_text,
+                        language=req.language,
+                        is_crisis_flagged=False
+                    )
+                    bg_db.add(ai_msg)
+                    bg_db.flush()
+
+                    runtime_state = case_file.get("runtime_state", {})
+                    bg_db.add(ResponseMetadata(
+                        message_id=ai_msg.id,
+                        response_strategy=runtime_state.get("response_strategy", "LISTEN"),
+                        reason_codes=runtime_state.get("reason_codes", []),
+                        expected_effect=runtime_state.get("expected_effect", ""),
+                        context_used=case_file
+                    ))
+                    bg_db.commit()
+                    return user_msg.id, ai_msg.id
+
+            user_msg_id, ai_msg_id = await asyncio.to_thread(_persist_turn_messages)
 
             # ── Output Safety Check ───────────────────────────────────────────
             # Only runs for MEANINGFUL / SENSITIVE turns — not for trivial responses
@@ -562,7 +646,7 @@ async def send_message(
                     if not safety_result.get("is_safe", True):
                         violation = safety_result.get("violation_category", "unknown")
                         reason    = safety_result.get("reason", "")
-                        print(f"[OUTPUT_SAFETY_VIOLATION] msg_id={ai_msg.id} category={violation} reason={reason}")
+                        print(f"[OUTPUT_SAFETY_VIOLATION] msg_id={ai_msg_id} category={violation} reason={reason}")
                 except Exception as e:
                     print(f"[OUTPUT_SAFETY_ERROR] {e}")
 
@@ -634,101 +718,104 @@ async def send_message(
                             f"assess_turn returned non-dict (type={type(bg_case_file).__name__}); skipping phase 2"
                         )
 
-                    living_ctx = bg_db.query(LivingUserContext).filter_by(user_id=current_user.id).first()
-                    if not living_ctx:
-                        living_ctx = LivingUserContext(user_id=current_user.id)
-                        bg_db.add(living_ctx)
-                        bg_db.flush()
+                    def _save_phase2_analysis():
+                        from ai_engine.concern_tracker import ConcernTracker
+                        with SessionLocal() as p2_db:
+                            living_ctx = p2_db.query(LivingUserContext).filter_by(user_id=current_user.id).first()
+                            if not living_ctx:
+                                living_ctx = LivingUserContext(user_id=current_user.id)
+                                p2_db.add(living_ctx)
+                                p2_db.flush()
 
-                    core_params = bg_case_file.get("core_parameters", {})
+                            core_params = bg_case_file.get("core_parameters", {})
+                            baseline_state = {
+                                "baseline_distress": living_ctx.baseline_distress,
+                                "baseline_arousal": living_ctx.baseline_arousal,
+                                "baseline_engagement": living_ctx.baseline_engagement,
+                            }
 
-                    baseline_state = {
-                        "baseline_distress": living_ctx.baseline_distress,
-                        "baseline_arousal": living_ctx.baseline_arousal,
-                        "baseline_engagement": living_ctx.baseline_engagement,
-                    }
+                            deviations = BaselineEngine.evaluate_state_deviation(core_params, baseline_state)
+                            bg_case_file["baseline_deviations"] = deviations
 
-                    deviations = BaselineEngine.evaluate_state_deviation(core_params, baseline_state)
-                    bg_case_file["baseline_deviations"] = deviations
+                            living_ctx.baseline_distress = BaselineEngine.update_baseline(living_ctx.baseline_distress, core_params.get("distress", 0.0))
+                            living_ctx.baseline_arousal = BaselineEngine.update_baseline(living_ctx.baseline_arousal, core_params.get("arousal", 0.0))
+                            living_ctx.baseline_engagement = BaselineEngine.update_baseline(living_ctx.baseline_engagement, core_params.get("engagement", 0.0))
 
-                    living_ctx.baseline_distress = BaselineEngine.update_baseline(living_ctx.baseline_distress, core_params.get("distress", 0.0))
-                    living_ctx.baseline_arousal = BaselineEngine.update_baseline(living_ctx.baseline_arousal, core_params.get("arousal", 0.0))
-                    living_ctx.baseline_engagement = BaselineEngine.update_baseline(living_ctx.baseline_engagement, core_params.get("engagement", 0.0))
+                            ranked = bg_case_file.get("ranked_concerns", {})
+                            p_concern = ranked.get("primary_concern", "None")
+                            active_themes = list(living_ctx.active_themes) if living_ctx.active_themes else []
+                            concern_status, updated_themes = ConcernTracker.evaluate_concern_status(
+                                p_concern,
+                                core_params.get("distress", 0.0),
+                                active_themes
+                            )
 
-                    ranked = bg_case_file.get("ranked_concerns", {})
+                            living_ctx.active_themes = updated_themes
+                            bg_case_file["concern_status"] = concern_status
+                            tracker.update_case_file(session.id, bg_case_file)
 
-                    from ai_engine.concern_tracker import ConcernTracker
-                    p_concern = ranked.get("primary_concern", "None")
-                    active_themes = list(living_ctx.active_themes) if living_ctx.active_themes else []
-                    concern_status, updated_themes = ConcernTracker.evaluate_concern_status(
-                        p_concern,
-                        core_params.get("distress", 0.0),
-                        active_themes
-                    )
-
-                    living_ctx.active_themes = updated_themes
-                    bg_case_file["concern_status"] = concern_status
-                    tracker.update_case_file(session.id, bg_case_file)
-
-                    bg_db.add(MessageAnalysis(
-                        message_id=user_msg.id,
-                        session_id=session.id,
-                        user_id=current_user.id,
-                        speaker="user",
-                        emotion=core_params.get("emotion", emotion.label if emotion else "neutral"),
-                        emotion_intensity=core_params.get("intensity", 0.0),
-                        distress_score=core_params.get("distress", 0.0),
-                        conversation_intent=core_params.get("intent", ""),
-                        arousal_score=core_params.get("arousal", 0.0),
-                        topic_sensitivity_score=core_params.get("sensitivity", 0.0),
-                        engagement_score=core_params.get("engagement", 0.0),
-                        primary_concern=ranked.get("primary_concern", ""),
-                        risk_level="CRITICAL" if crisis.is_crisis else core_params.get("risk_level", "Low"),
-                        risk_score=1.0 if crisis.is_crisis else core_params.get("risk_score", 0.0),
-                        baseline_deviation=deviations.get("overall_deviation_score", 0.0),
-                        cognitive_signals=bg_case_file.get("cognitive_patterns", []),
-                        response_strategy=bg_case_file.get("runtime_state", {}).get("response_strategy", "LISTEN")
-                    ))
-                    bg_db.commit()
+                            p2_db.add(MessageAnalysis(
+                                message_id=user_msg_id,
+                                session_id=session.id,
+                                user_id=current_user.id,
+                                speaker="user",
+                                emotion=core_params.get("emotion", emotion.label if emotion else "neutral"),
+                                emotion_intensity=core_params.get("intensity", 0.0),
+                                distress_score=core_params.get("distress", 0.0),
+                                conversation_intent=core_params.get("intent", ""),
+                                arousal_score=core_params.get("arousal", 0.0),
+                                topic_sensitivity_score=core_params.get("sensitivity", 0.0),
+                                engagement_score=core_params.get("engagement", 0.0),
+                                primary_concern=ranked.get("primary_concern", ""),
+                                risk_level="CRITICAL" if crisis.is_crisis else core_params.get("risk_level", "Low"),
+                                risk_score=1.0 if crisis.is_crisis else core_params.get("risk_score", 0.0),
+                                baseline_deviation=deviations.get("overall_deviation_score", 0.0),
+                                cognitive_signals=bg_case_file.get("cognitive_patterns", []),
+                                response_strategy=bg_case_file.get("runtime_state", {}).get("response_strategy", "LISTEN")
+                            ))
+                            p2_db.commit()
+                    await asyncio.to_thread(_save_phase2_analysis)
                 except Exception as e:
                     print(f"[Background Assessor] Error: {repr(e)}")
-                    bg_db.rollback()
             else:
                 # Assessor skipped — record baseline MessageAnalysis
                 print(f"[TurnGate] Assessor skipped (complexity={turn_complexity.value})")
                 try:
-                    bg_db.add(MessageAnalysis(
-                        message_id=user_msg.id,
-                        session_id=session.id,
-                        user_id=current_user.id,
-                        speaker="user",
-                        emotion=emotion.label if emotion else "neutral",
-                        emotion_intensity=0.0,
-                        distress_score=0.0,
-                        conversation_intent="",
-                        arousal_score=0.0,
-                        topic_sensitivity_score=0.0,
-                        engagement_score=0.0,
-                        primary_concern="",
-                        risk_level="CRITICAL" if crisis.is_crisis else "Low",
-                        risk_score=1.0 if crisis.is_crisis else 0.0,
-                        baseline_deviation=0.0,
-                        cognitive_signals=[],
-                        response_strategy="LISTEN"
-                    ))
-                    bg_db.commit()
+                    def _save_baseline_analysis():
+                        with SessionLocal() as b_db:
+                            b_db.add(MessageAnalysis(
+                                message_id=user_msg_id,
+                                session_id=session.id,
+                                user_id=current_user.id,
+                                speaker="user",
+                                emotion=emotion.label if emotion else "neutral",
+                                emotion_intensity=0.0,
+                                distress_score=0.0,
+                                conversation_intent="",
+                                arousal_score=0.0,
+                                topic_sensitivity_score=0.0,
+                                engagement_score=0.0,
+                                primary_concern="",
+                                risk_level="CRITICAL" if crisis.is_crisis else "Low",
+                                risk_score=1.0 if crisis.is_crisis else 0.0,
+                                baseline_deviation=0.0,
+                                cognitive_signals=[],
+                                response_strategy="LISTEN"
+                            ))
+                            b_db.commit()
+                    await asyncio.to_thread(_save_baseline_analysis)
                 except Exception as ma_err:
                     print(f"[PostProcess] Baseline MessageAnalysis error: {ma_err}")
 
                 
-            # ── Persona update — only when turn has meaningful content ────────
+            # ── Persona update — independent non-blocking background task ────────
             total_user_msgs = len([m for m in past if m.get("role") == "user"]) + 1
             if turn_complexity in (TurnComplexity.MEANINGFUL, TurnComplexity.SENSITIVE):
                 if total_user_msgs % 5 == 0 or total_user_msgs == 1:
-                    await _update_persona_async(session.id, current_user.id, is_onboarding)
+                    asyncio.create_task(_update_persona_async(session.id, current_user.id, is_onboarding))
 
-            # ── Living context + session summary — update incrementally every 4 turns ───
-            if total_user_msgs >= 2 and total_user_msgs % 4 == 0:
+            # ── Living context + session summary — independent non-blocking background tasks ───
+            if total_user_msgs >= 2 and (total_user_msgs % 5 == 0 or total_user_msgs % 4 == 0):
                 try:
                     from modules.memory.incremental_updater import update_living_context
                     asyncio.create_task(update_living_context(current_user.id, session.id))
@@ -736,12 +823,10 @@ async def send_message(
                 except Exception as sum_err:
                     print(f"[PostProcess] Background incremental summary error: {sum_err}")
 
-            await _process_memory_write_path_async(current_user.id, req.message, session.id)
+            asyncio.create_task(_process_memory_write_path_async(current_user.id, req.message, session.id))
         except Exception as e:
             print(f"[PostProcess] Error: {repr(e)}")
-            bg_db.rollback()
         finally:
-            bg_db.close()
             try:
                 tracker.purge_turn_cache(session.id)
             except Exception:
@@ -826,7 +911,7 @@ async def send_message(
             full_text = fallback_text
         finally:
             if full_text:
-                background_tasks.add_task(post_process_message, full_text)
+                asyncio.create_task(post_process_message(full_text))
 
     try:
         from ai_engine.proactive_engine import manager
@@ -1080,29 +1165,36 @@ def get_transcript(
 async def generate_session_summary(session_id: int, user_id: int):
     """
     Generates a real LLM-produced session summary after a session ends.
-    Replaces the previous hardcoded stub.
-    Runs in background — errors are isolated and never surface to the user.
+    Runs in background with isolated short-lived DB sessions so it never blocks
+    the event loop or holds DB connections across LLM calls.
     """
     from core.database.models import SessionLocal, SessionSummary, Message as DBMessage
     from providers.llm.router import llm_router
     import json, re
 
-    db = SessionLocal()
     try:
-        # Fetch session messages
-        messages = db.query(DBMessage).filter(
-            DBMessage.session_id == session_id
-        ).order_by(DBMessage.created_at).all()
+        def _load_recent_messages():
+            with SessionLocal() as db:
+                msgs = (
+                    db.query(DBMessage.role, DBMessage.content)
+                    .filter(DBMessage.session_id == session_id)
+                    .order_by(DBMessage.created_at.desc())
+                    .limit(20)
+                    .all()
+                )
+                msgs.reverse()
+                return [(r, c) for r, c in msgs]
+
+        messages = await asyncio.to_thread(_load_recent_messages)
 
         if not messages or len(messages) < 2:
             print(f"[SESSION_SUMMARY] Session {session_id} too short to summarize ({len(messages)} messages). Skipping.")
             return
 
-        # Build conversation text (last 20 exchanges, user + assistant)
         convo_lines = []
-        for m in messages[-20:]:
-            role_label = "USER" if m.role == "user" else "MYTHRI"
-            convo_lines.append(f"{role_label}: {m.content[:300]}")
+        for role, content in messages:
+            role_label = "USER" if role == "user" else "MYTHRI"
+            convo_lines.append(f"{role_label}: {(content or '')[:300]}")
         conversation_text = "\n".join(convo_lines)
 
         summary_prompt = f"""You are reviewing a session between a user and MYTHRI (an AI mental health companion).
@@ -1142,34 +1234,35 @@ Output ONLY valid JSON. Keep each string field under 150 chars. Arrays max 3 ite
 
         data = json.loads(match.group(0))
 
-        # Write to DB — upsert (create or update if already exists)
-        existing = db.query(SessionSummary).filter(
-            SessionSummary.session_id == session_id
-        ).first()
+        def _save_summary():
+            with SessionLocal() as db:
+                existing = db.query(SessionSummary).filter(
+                    SessionSummary.session_id == session_id
+                ).first()
 
-        if not existing:
-            summary = SessionSummary(
-                session_id=session_id,
-                user_id=user_id,
-                main_topics=data.get("main_topics", ["General Check-in"]),
-                emotional_progression=data.get("emotional_progression", ["Neutral"]),
-                important_context=(data.get("important_context") or "")[:500],
-                unresolved_topics=data.get("unresolved_topics", []),
-            )
-            db.add(summary)
-        else:
-            existing.main_topics = data.get("main_topics", existing.main_topics)
-            existing.emotional_progression = data.get("emotional_progression", existing.emotional_progression)
-            existing.important_context = (data.get("important_context") or existing.important_context)[:500]
-            existing.unresolved_topics = data.get("unresolved_topics", existing.unresolved_topics)
+                if not existing:
+                    summary = SessionSummary(
+                        session_id=session_id,
+                        user_id=user_id,
+                        main_topics=data.get("main_topics", ["General Check-in"]),
+                        emotional_progression=data.get("emotional_progression", ["Neutral"]),
+                        important_context=(data.get("important_context") or "")[:500],
+                        unresolved_topics=data.get("unresolved_topics", []),
+                    )
+                    db.add(summary)
+                else:
+                    existing.main_topics = data.get("main_topics", existing.main_topics)
+                    existing.emotional_progression = data.get("emotional_progression", existing.emotional_progression)
+                    existing.important_context = (data.get("important_context") or existing.important_context)[:500]
+                    existing.unresolved_topics = data.get("unresolved_topics", existing.unresolved_topics)
 
-        db.commit()
+                db.commit()
+
+        await asyncio.to_thread(_save_summary)
         print(f"[SESSION_SUMMARY] Generated for session {session_id}: topics={data.get('main_topics')} outcome={data.get('session_outcome')}")
 
     except Exception as e:
         print(f"[SESSION_SUMMARY_ERROR] session={session_id}: {e}")
-    finally:
-        db.close()
 
 
 @router.post("/{session_id}/end")
