@@ -7,6 +7,7 @@ import { useAuth } from '@/shared/components/contexts/AuthContext'
 import { useMitraStore } from '@/shared/stores/mitraStore'
 import ExerciseOverlay from '@/shared/components/ExerciseOverlay'
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
+import LanguageSwapIcon from '@/shared/components/LanguageSwapIcon'
 import { motion } from 'framer-motion'
 import MythriAura, { AuraState } from '@/shared/components/MythriAura'
 
@@ -827,7 +828,7 @@ export default function VoiceModePage() {
                   : 'bg-white/85 dark:bg-[#1E1B22]/85 border-[#E3D8CC]/80 dark:border-white/10 text-[#322119] dark:text-white/90 hover:bg-white dark:hover:bg-[#1E1B22]'
               }`}
             >
-              <span className="material-symbols-outlined text-[15px] leading-none">translate</span>
+              <LanguageSwapIcon size={17} />
               <span className="text-[10.5px] font-bold tracking-wider uppercase leading-none">
                 {currentLang}
               </span>

@@ -88,8 +88,11 @@ def save_onboarding(
 
         # 3. Update User preferred language
         if data.language:
-            current_user.preferred_language = data.language
-            db.add(current_user)
+            db_user = db.query(User).filter(User.id == current_user.id).first()
+            if db_user:
+                db_user.preferred_language = data.language
+            from modules.authentication.api import invalidate_auth_user_cache
+            invalidate_auth_user_cache(current_user.id)
 
         # 4. Atomically sync UserPersonaProfile
         persona = db.query(UserPersonaProfile).filter(UserPersonaProfile.user_id == current_user.id).first()

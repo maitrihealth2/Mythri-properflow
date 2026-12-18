@@ -165,7 +165,8 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
                 "img-src 'self' data: https://fastapi.tiangolo.com https://cdn.jsdelivr.net;"
             )
-            h.pop("X-Frame-Options", None)
+            if "X-Frame-Options" in h:
+                del h["X-Frame-Options"]
         else:
             h["Content-Security-Policy"] = (
                 "default-src 'none'; "

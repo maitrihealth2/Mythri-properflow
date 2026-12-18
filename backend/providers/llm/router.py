@@ -18,10 +18,13 @@ Routing flow:
     If NVIDIA_API_KEY is missing or NIM fails, generate_summary() automatically
     falls back to Sarvam — so background tasks NEVER hard-fail.
 """
+import json
+import logging
 import time
 import asyncio
-from typing import Optional
+from typing import Iterable, Optional
 
+from providers.llm.nvidia import parse_structured_json
 from providers.llm.sarvam import SarvamProvider
 from providers.llm.exceptions import (
     ProviderConfigurationError,
@@ -33,6 +36,9 @@ from providers.llm.exceptions import (
     ProviderStreamError,
     ProviderTimeoutError,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def _log(msg: str) -> None:
@@ -126,6 +132,7 @@ class LLMRouter:
         max_tokens: int = 1500,
         temperature: float = 0.2,
         task_name: str = "summary",
+        required_keys: Optional[Iterable[str]] = None,
     ) -> Optional[str]:
         """
         Generate background summary / analysis tasks using NVIDIA NIM.
@@ -133,8 +140,9 @@ class LLMRouter:
         Design principles:
         - temperature=0.2 for deterministic structured JSON output
         - max_tokens=1500 by default (whole-DB synthesis may need more)
-        - Dual-model fallback inside NvidiaProvider (70b → nano)
-        - If both NVIDIA models fail → falls back to Sarvam
+        - Dual-model fallback inside NvidiaProvider (primary → fallback)
+        - Standardizes structured JSON output via parse_structured_json()
+        - If both NVIDIA models fail or return invalid JSON → falls back to Sarvam
         - If Sarvam also fails → returns None (never raises)
         - Callers should check `if result is None: return` and skip gracefully
 
@@ -150,20 +158,30 @@ class LLMRouter:
         """
         t0 = time.perf_counter()
         nvidia = self._get_summary_provider()
+        fallback_reason: Optional[str] = None
 
-        # ── Attempt 1: NVIDIA NIM (primary + internal nano fallback) ─────────
+        # ── Attempt 1: NVIDIA NIM (primary + internal fallback) ──────────────
         if nvidia and nvidia != "UNAVAILABLE":
             try:
                 result = await nvidia.generate(api_messages, max_tokens, temperature)
-                elapsed = time.perf_counter() - t0
+                parsed = parse_structured_json(result, required_keys=required_keys)
+                if parsed is not None:
+                    elapsed = time.perf_counter() - t0
+                    _log(
+                        f"SUMMARY_PROVIDER=NvidiaNIM "
+                        f"TASK={task_name} "
+                        f"RESPONSE_TIME={elapsed:.2f}s"
+                    )
+                    return json.dumps(parsed)
+
+                fallback_reason = "InvalidStructuredJSON"
                 _log(
-                    f"SUMMARY_PROVIDER=NvidiaNIM "
-                    f"TASK={task_name} "
-                    f"RESPONSE_TIME={elapsed:.2f}s"
+                    f"SUMMARY_NIM_INVALID_JSON task={task_name} "
+                    "— falling back to Sarvam"
                 )
-                return result
 
             except ProviderConfigurationError as e:
+                fallback_reason = "ConfigurationError"
                 _log(
                     f"SUMMARY_NIM_CONFIG_ERROR task={task_name}: {e} "
                     "— marking NIM unavailable, falling back to Sarvam"
@@ -171,28 +189,48 @@ class LLMRouter:
                 self._summary_provider = "UNAVAILABLE"
 
             except ProviderError as e:
+                fallback_reason = _classify_reason(e)
                 _log(
                     f"SUMMARY_NIM_FAIL task={task_name} "
                     f"reason={type(e).__name__}: {e} — falling back to Sarvam"
                 )
 
             except Exception as e:
+                fallback_reason = type(e).__name__
                 _log(
                     f"SUMMARY_NIM_UNEXPECTED task={task_name}: {e} "
                     "— falling back to Sarvam"
                 )
+        else:
+            fallback_reason = "ProviderUnavailable"
 
         # ── Attempt 2: Sarvam fallback ────────────────────────────────────────
+        latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+        fallback_msg = (
+            f"[FALLBACK_TRIGGER] primary=NvidiaNIM fallback=Sarvam "
+            f"reason={fallback_reason or 'Unknown'} latency_ms={latency_ms} "
+            f"task={task_name}"
+        )
+        _log(fallback_msg)
+        logger.warning(fallback_msg)
+
         try:
-            _log(f"SUMMARY_FALLBACK_TO_SARVAM task={task_name}")
             result = await self._primary.generate(api_messages, max_tokens, temperature)
+            parsed = parse_structured_json(result, required_keys=required_keys)
+            if parsed is None:
+                _log(
+                    f"SUMMARY_SARVAM_INVALID_JSON task={task_name} "
+                    "— returning None"
+                )
+                return None
+
             elapsed = time.perf_counter() - t0
             _log(
                 f"SUMMARY_PROVIDER=Sarvam(fallback) "
                 f"TASK={task_name} "
                 f"RESPONSE_TIME={elapsed:.2f}s"
             )
-            return result
+            return json.dumps(parsed)
 
         except Exception as e:
             _log(

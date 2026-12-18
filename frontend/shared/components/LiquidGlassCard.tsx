@@ -75,11 +75,11 @@ function generateSquircleDisplacementMap(
         ny = Math.sign(py || 1)
       }
 
-      // Strong convex refraction along the curved bezel, gentle dome in center
+      // Strong convex optical lens along the curved bezel, smooth dome across center
       const t = Math.max(0, Math.min(1, 1 - distFromEdge / bezel))
-      const bezelCurve = t * t * (3 - 2 * t)
-      const centerX = (px / halfW) * 0.14
-      const centerY = (py / halfH) * 0.14
+      const bezelCurve = Math.pow(t, 1.35)
+      const centerX = (px / halfW) * 0.24
+      const centerY = (py / halfH) * 0.24
 
       const dispX = nx * bezelCurve * 1.0 + centerX
       const dispY = ny * bezelCurve * 1.0 + centerY
@@ -101,7 +101,7 @@ export default function LiquidGlassCard({
   className = '',
   as: Component = 'section',
   borderRadius = 26,
-  refractionScale = 44,
+  refractionScale = 62,
   ariaLabel,
 }: LiquidGlassCardProps) {
   const rawId = useId()
@@ -200,7 +200,7 @@ export default function LiquidGlassCard({
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       style={{ borderRadius: `${borderRadius}px` }}
-      className={`relative isolate overflow-hidden transition-transform duration-300 ease-out hover:-translate-y-0.5 ${className}`}
+      className={`relative isolate overflow-hidden ${className}`}
     >
       {/* Hidden SVG Optical Refraction & Specular Lighting Filter */}
       <svg
@@ -307,53 +307,54 @@ export default function LiquidGlassCard({
         </defs>
       </svg>
 
-      {/* Layer 1: Cross-browser crystal-clear optical base (low blur, high saturation) */}
+      {/* Layer 1: Cross-browser crystal-clear optical base (zero frost) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 rounded-[inherit]"
         style={{
           backdropFilter: isDark
-            ? 'blur(2.5px) saturate(190%) brightness(0.95)'
-            : 'blur(2.5px) saturate(195%) brightness(1.04)',
+            ? 'saturate(155%) contrast(1.04) brightness(0.96)'
+            : 'saturate(160%) contrast(1.03) brightness(1.04)',
           WebkitBackdropFilter: isDark
-            ? 'blur(2.5px) saturate(190%) brightness(0.95)'
-            : 'blur(2.5px) saturate(195%) brightness(1.04)',
+            ? 'saturate(155%) contrast(1.04) brightness(0.96)'
+            : 'saturate(160%) contrast(1.03) brightness(1.04)',
         }}
       />
 
-      {/* Layer 2: Chromium SVG refraction backdrop (visibly bends background light & edges) */}
+      {/* Layer 2: Chromium SVG refraction backdrop (visibly bends background light & edges at all times) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 rounded-[inherit]"
         style={{
-          backdropFilter: `url(#${filterId}) blur(1.5px) saturate(195%)`,
+          backdropFilter: `url(#${filterId}) saturate(165%)`,
+          WebkitBackdropFilter: `url(#${filterId}) saturate(165%)`,
         }}
       />
 
-      {/* Layer 3: Ultra-clear liquid glass body tint & depth shadow (no milky frost) */}
+      {/* Layer 3: Ultra-clear liquid glass body tint & depth shadow (zero milky frost) */}
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-0 rounded-[inherit] transition-colors duration-300 ${
           isDark
-            ? 'bg-gradient-to-br from-white/[0.08] via-black/[0.12] to-black/[0.22]'
-            : 'bg-gradient-to-br from-white/[0.12] via-white/[0.03] to-transparent'
+            ? 'bg-gradient-to-br from-white/[0.04] via-transparent to-black/[0.14]'
+            : 'bg-gradient-to-br from-white/[0.07] via-transparent to-white/[0.02]'
         }`}
         style={{
           boxShadow: isDark
-            ? '0 24px 48px -12px rgba(0, 0, 0, 0.58), inset 0 1px 1px 0 rgba(255, 255, 255, 0.36), inset 0 -1px 2px 0 rgba(0, 0, 0, 0.42)'
-            : '0 22px 44px -12px rgba(34, 20, 12, 0.28), inset 0 1px 1px 0 rgba(255, 255, 255, 0.78), inset 0 -1px 2px 0 rgba(40, 22, 12, 0.12)',
+            ? '0 26px 52px -12px rgba(0, 0, 0, 0.56), inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.44), inset 0 -1.5px 3px 0 rgba(0, 0, 0, 0.42)'
+            : '0 24px 48px -12px rgba(34, 20, 12, 0.24), inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.85), inset 0 -1.5px 3px 0 rgba(40, 22, 12, 0.14)',
         }}
       />
 
-      {/* Layer 4: Crisp 1px chromatic dispersion specular rim */}
+      {/* Layer 4: Crisp 1.5px chromatic dispersion specular rim (always-on optical edge) */}
       <div
         ref={rimRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[inherit] p-[1px] transition-opacity duration-300"
+        className="pointer-events-none absolute inset-0 rounded-[inherit] p-[1.5px]"
         style={{
           background: isDark
-            ? 'conic-gradient(from 135deg at var(--lg-x, 28%) var(--lg-y, 18%), rgba(255,255,255,0.62) 0deg, rgba(115,205,255,0.44) 70deg, rgba(255,255,255,0.12) 150deg, rgba(255,180,120,0.40) 235deg, rgba(190,155,255,0.34) 300deg, rgba(255,255,255,0.62) 360deg)'
-            : 'conic-gradient(from 135deg at var(--lg-x, 28%) var(--lg-y, 18%), rgba(255,255,255,0.95) 0deg, rgba(135,215,255,0.58) 70deg, rgba(255,255,255,0.24) 150deg, rgba(255,195,140,0.58) 235deg, rgba(215,180,255,0.46) 300deg, rgba(255,255,255,0.95) 360deg)',
+            ? 'conic-gradient(from 135deg at 22% 16%, rgba(255,255,255,0.68) 0deg, rgba(115,205,255,0.48) 70deg, rgba(255,255,255,0.14) 150deg, rgba(255,180,120,0.44) 235deg, rgba(190,155,255,0.36) 300deg, rgba(255,255,255,0.68) 360deg)'
+            : 'conic-gradient(from 135deg at 22% 16%, rgba(255,255,255,0.96) 0deg, rgba(135,215,255,0.62) 70deg, rgba(255,255,255,0.28) 150deg, rgba(255,195,140,0.62) 235deg, rgba(215,180,255,0.48) 300deg, rgba(255,255,255,0.96) 360deg)',
           WebkitMask:
             'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
           WebkitMaskComposite: 'xor',
@@ -362,15 +363,15 @@ export default function LiquidGlassCard({
         }}
       />
 
-      {/* Layer 5: Pointer-reactive specular reflection & caustic sheen */}
+      {/* Layer 5: Fixed natural ambient caustic sheen (no hover light pop) */}
       <div
         ref={specularRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[inherit] transition-opacity duration-300"
+        className="pointer-events-none absolute inset-0 rounded-[inherit]"
         style={{
           background: isDark
-            ? 'radial-gradient(240px circle at var(--lg-x, 28%) var(--lg-y, 18%), rgba(255, 255, 255, calc(0.10 + 0.12 * var(--lg-active, 0))), rgba(160, 215, 255, calc(0.03 + 0.04 * var(--lg-active, 0))) 42%, transparent 72%)'
-            : 'radial-gradient(240px circle at var(--lg-x, 28%) var(--lg-y, 18%), rgba(255, 255, 255, calc(0.24 + 0.24 * var(--lg-active, 0))), rgba(255, 240, 220, calc(0.06 + 0.08 * var(--lg-active, 0))) 42%, transparent 72%)',
+            ? 'linear-gradient(135deg, rgba(255,255,255,0.14) 0%, rgba(160,215,255,0.04) 28%, transparent 54%, rgba(255,255,255,0.06) 100%)'
+            : 'linear-gradient(135deg, rgba(255,255,255,0.26) 0%, rgba(255,245,230,0.08) 28%, transparent 54%, rgba(255,255,255,0.12) 100%)',
           mixBlendMode: 'screen',
         }}
       />

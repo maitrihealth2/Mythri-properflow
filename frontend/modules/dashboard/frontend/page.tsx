@@ -17,6 +17,7 @@ import { useAuth } from '@/shared/components/contexts/AuthContext'
 
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
 import LiquidGlassCard from '@/shared/components/LiquidGlassCard'
+import AppleProfileIcon from '@/shared/components/AppleProfileIcon'
 
 
 
@@ -122,7 +123,7 @@ export default function DashboardPage() {
       },
     })
       .then(applyProfile)
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setProfileSyncing(false))
 
 
@@ -145,7 +146,8 @@ export default function DashboardPage() {
 
     <>
 
-      <style suppressHydrationWarning dangerouslySetInnerHTML={{ __html: `
+      <style suppressHydrationWarning dangerouslySetInnerHTML={{
+        __html: `
         /* Mobile greeting text shadow for sunset sky legibility */
         .sanctuary-mobile-glow {
           text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55), 0 4px 24px rgba(0, 0, 0, 0.35);
@@ -168,18 +170,18 @@ export default function DashboardPage() {
 
       {/* Main Full-Bleed Sanctuary Container */}
       <div className="relative w-full h-[100dvh] overflow-hidden select-none flex flex-col justify-between font-sans antialiased bg-[#2A1D18]">
-        
+
         {/* Background Image: Responsive Switch */}
         {/* Mobile: sanctuary-mobile.png | Desktop (md+): sanctuary-desktop.png */}
-        <div 
+        <div
           className="absolute inset-0 bg-cover bg-no-repeat pointer-events-none z-0 bg-center bg-[url('/assets/sanctuary/sanctuary-mobile.png')] md:bg-[url('/assets/sanctuary/sanctuary-desktop.png')] md:bg-[center_55%]"
           aria-hidden="true"
         />
 
         {/* Ambient Warmth & Contrast Overlay */}
-        <div 
+        <div
           className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-black/35 via-transparent to-black/40 md:bg-gradient-to-r md:from-black/30 md:via-transparent md:to-transparent"
-          aria-hidden="true" 
+          aria-hidden="true"
         />
 
         {/* ========================================================================= */}
@@ -199,11 +201,9 @@ export default function DashboardPage() {
               href="/profile"
               onMouseEnter={() => router.prefetch('/profile')}
               aria-label="User profile settings"
-              className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-full ring-2 ring-white/70 hover:ring-white transition-all duration-150 shadow-lg overflow-hidden focus:outline-none focus:ring-amber-200 active:scale-[0.97] flex items-center justify-center bg-[#baa696]"
+              className="group relative rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/90"
             >
-              <span className="font-serif text-white font-semibold text-base sm:text-lg uppercase">
-                {username ? username.charAt(0) : 'M'}
-              </span>
+              <AppleProfileIcon className="w-11 h-11 sm:w-12 sm:h-12" />
             </Link>
           </div>
         </header>
@@ -232,7 +232,7 @@ export default function DashboardPage() {
 
         <main className="relative z-20 flex-1 flex flex-col justify-center px-6 select-text">
 
-          
+
 
           {/* Mobile Layout: Placed in the upper sky above the sphere */}
           <motion.div
@@ -242,7 +242,7 @@ export default function DashboardPage() {
             className="md:hidden w-full max-w-lg text-center mx-auto -translate-y-4"
           >
 
-            <h1 
+            <h1
 
               className="font-serif text-3xl xs:text-4xl sm:text-5xl font-medium leading-[1.18] tracking-tight text-[#FAF6F0] sanctuary-mobile-glow"
 
@@ -254,7 +254,7 @@ export default function DashboardPage() {
 
             </h1>
 
-            <p 
+            <p
 
               className="mt-3 font-serif text-base sm:text-lg font-normal leading-relaxed text-[#F4ECE1] sanctuary-subtle-glow"
 
@@ -277,7 +277,7 @@ export default function DashboardPage() {
             className="hidden md:block absolute left-[21%] lg:left-[22%] xl:left-[23%] top-[25%] lg:top-[28%] xl:top-[30%] w-[27vw] max-w-[430px] xl:max-w-[460px] text-left"
           >
 
-            <h1 
+            <h1
 
               className="font-serif text-3xl md:text-[2.25rem] lg:text-[2.65rem] xl:text-[3rem] font-medium leading-[1.18] text-[#FAF6F0] sanctuary-wall-typography"
 
@@ -289,7 +289,7 @@ export default function DashboardPage() {
 
             </h1>
 
-            <p 
+            <p
 
               className="mt-3.5 font-serif text-sm md:text-base lg:text-[1.05rem] font-normal leading-relaxed text-[#F2EAE0] sanctuary-wall-subtitle max-w-[360px]"
 
@@ -310,31 +310,43 @@ export default function DashboardPage() {
 
         {/* ========================================================================= */}
 
-        <footer className="relative z-30 px-5 pb-7 sm:px-10 sm:pb-11 flex justify-center sm:justify-start">
+        <footer className="relative z-30 px-5 pb-6 sm:px-[clamp(24px,4vw,64px)] sm:pb-[clamp(28px,4.5vh,56px)] flex justify-center sm:justify-start">
           <motion.div
             initial={{ opacity: 0, y: 18, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ type: 'spring', stiffness: 260, damping: 24, delay: 0.08 }}
-            className="w-full max-w-[380px]"
+            className="w-full max-w-[min(92vw,clamp(340px,28vw,500px))]"
           >
             <LiquidGlassCard
               ariaLabel="Conversational Prompt Card"
               borderRadius={26}
-              refractionScale={44}
+              refractionScale={68}
               className="p-5 sm:p-6 w-full text-[#3b271e] dark:text-[#f5efe8] shadow-2xl"
             >
-              {/* Companion Identifier Header */}
-              <div className="mb-2">
-                <span className="font-sans font-semibold text-[1rem] tracking-tight text-white sanctuary-subtle-glow">
-                  Mythri
-                </span>
-              </div>
-
-              {/* Empathetic invitation copy */}
-              <p className="font-sans text-[0.885rem] leading-[1.48] text-white/95 dark:text-[#f4eee6]/90 font-normal mb-5 pl-0.5 sanctuary-subtle-glow">
-                I'm here with you. Whenever you're ready, we can talk about what's on your mind.
-              </p>
-
+              {/* Companion Identifier Header */}
+
+              <div className="mb-2">
+
+                <span className="font-sans font-semibold text-[1rem] tracking-tight text-white sanctuary-subtle-glow">
+
+                  Mythri
+
+                </span>
+
+              </div>
+
+
+
+              {/* Empathetic invitation copy */}
+
+              <p className="font-sans text-[0.885rem] leading-[1.48] text-white/95 dark:text-[#f4eee6]/90 font-normal mb-5 pl-0.5 sanctuary-subtle-glow">
+
+                I'm here with you. Whenever you're ready, we can talk about what's on your mind.
+
+              </p>
+
+
+
               {/* Action Buttons */}
               <div className="flex items-center gap-3">
                 {/* Primary Action Button: Text Conversation */}

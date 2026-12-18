@@ -5,6 +5,7 @@ import api, { startSession, sendMessage, getTranscript, logout, getProfile, getI
 import { useAuth } from '@/shared/components/contexts/AuthContext'
 import ExerciseOverlay from '@/shared/components/ExerciseOverlay'
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
+import LanguageSwapIcon from '@/shared/components/LanguageSwapIcon'
 import { motion } from 'framer-motion'
 import PersonaOverlay from '@/shared/components/PersonaOverlay'
 import TypingIndicator from '@/shared/components/TypingIndicator'
@@ -937,7 +938,7 @@ export default function ConsultationPage() {
               : 'bg-white/85 dark:bg-[#1E1B22]/85 border-[#E3D8CC]/80 dark:border-white/10 text-[#322119] dark:text-white/90 hover:bg-white dark:hover:bg-[#1E1B22]'
           }`}
         >
-          <span className="material-symbols-outlined leading-none" style={{ fontSize: '16px' }}>translate</span>
+          <LanguageSwapIcon size={18} />
           <span className="text-[11px] font-bold tracking-wider uppercase leading-none">
             {language.split('-')[0]}
           </span>
