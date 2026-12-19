@@ -1,5 +1,6 @@
 import React from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import AppIcon from '@/shared/components/AppIcon'
 
 interface Profile {
   preferred_name?: string
@@ -44,13 +45,13 @@ export default function PersonaOverlay({ isOpen, onClose, profile }: PersonaOver
                 onClick={onClose}
                 className="absolute top-6 right-6 w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center hover:bg-primary/20 transition-colors"
               >
-                <span className="material-symbols-outlined">close</span>
+                <AppIcon name="close" size={20} />
               </button>
 
               {/* Header */}
               <div className="mb-8 pt-4">
                 <div className="w-16 h-16 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-4">
-                  <span className="material-symbols-outlined text-[32px]">psychology</span>
+                  <AppIcon name="psychology" size={30} />
                 </div>
                 <h2 className="text-display-xs font-headline-md text-primary">Mythri's Context</h2>
                 <p className="text-body-md text-on-surface-variant mt-1">
@@ -117,7 +118,7 @@ export default function PersonaOverlay({ isOpen, onClose, profile }: PersonaOver
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center py-12 opacity-50">
-                  <span className="material-symbols-outlined text-4xl mb-2 animate-spin">refresh</span>
+                  <AppIcon name="refresh" size={32} className="mb-2 animate-spin" />
                   <p className="text-sm">Retrieving memories...</p>
                 </div>
               )}

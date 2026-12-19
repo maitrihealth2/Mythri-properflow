@@ -9,6 +9,7 @@ import { getProfile, updateProfile, safeLogError } from '@/core/api'
 import { fetchWithSWR, getCached, invalidateCached, setCached } from '@/core/moduleCache'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
 import ThemeToggle from '@/shared/components/ThemeToggle'
+import AppIcon from '@/shared/components/AppIcon'
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
 import { usePWAContext } from '@/shared/components/PWAProvider'
 
@@ -209,7 +210,7 @@ export default function ProfilePage() {
         }`}
       >
         <div className="bg-[#322119] dark:bg-[#1E1B22] text-[#FAF6F0] px-4 py-2 rounded-full shadow-lg flex items-center gap-2 border border-[#E3D8CC]/30 text-[12.5px] font-medium backdrop-blur-md">
-          <span className="material-symbols-outlined text-[17px] text-[#78B39B]">check_circle</span>
+          <AppIcon name="check_circle" size={17} className="text-[#78B39B]" />
           <span>{successToast}</span>
         </div>
       </div>
@@ -221,7 +222,7 @@ export default function ProfilePage() {
           className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center bg-white/85 dark:bg-[#1E1B22]/85 backdrop-blur-md shadow-xs border border-[#E3D8CC]/80 dark:border-white/10 text-[#322119] dark:text-white/90 hover:scale-105 active:scale-[0.97] transition-all duration-150"
           title="Return to Sanctuary"
         >
-          <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+          <AppIcon name="arrow_back" size={18} />
         </Link>
         <span className="font-serif text-[17px] sm:text-[18px] font-medium tracking-tight text-[#322119] dark:text-white/95 select-none">
           Mythri
@@ -238,7 +239,7 @@ export default function ProfilePage() {
           title="Refresh Profile"
           aria-label="Refresh profile"
         >
-          <span className={`material-symbols-outlined text-[17px] ${isRefreshing ? 'animate-spin' : ''}`}>refresh</span>
+          <AppIcon name="refresh" size={17} className={isRefreshing ? 'animate-spin' : ''} />
         </button>
         <ThemeToggle />
       </div>
@@ -253,9 +254,7 @@ export default function ProfilePage() {
           <div className="w-full rounded-3xl bg-white/85 dark:bg-[#1E1B22]/85 backdrop-blur-xl border border-[#E3D8CC]/80 dark:border-white/10 p-7 flex flex-col items-center relative shadow-[0_12px_36px_-6px_rgba(45,30,20,0.08)]">
             <div className="relative mb-5">
               <div className="w-24 h-24 rounded-full bg-[#F1E6D7]/80 dark:bg-white/10 border-4 border-white dark:border-[#2C2724] shadow-md flex items-center justify-center relative z-10 overflow-hidden">
-                <span className="material-symbols-outlined text-[54px] text-[#8B6250] dark:text-zinc-200">
-                  person
-                </span>
+                <AppIcon name="person" size={48} strokeWidth={1.6} className="text-[#8B6250] dark:text-zinc-200" />
               </div>
             </div>
             
@@ -283,7 +282,7 @@ export default function ProfilePage() {
                 />
               </div>
               <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-[#756A62] dark:text-[#A89D96]">
-                <span className="material-symbols-outlined text-[13px] text-[#8B6250]">auto_awesome</span>
+                <AppIcon name="auto_awesome" size={13} className="text-[#8B6250]" />
                 <span>Member since {profile.member_since}</span>
               </div>
             </div>
@@ -315,7 +314,7 @@ export default function ProfilePage() {
                       className="absolute inset-0 rounded-2xl bg-[#322119] dark:bg-[#FAF6EE] shadow-sm"
                     />
                   )}
-                  <span className="material-symbols-outlined text-[19px] relative z-10">{item.icon}</span>
+                  <AppIcon name={item.icon} size={18} className="relative z-10" />
                   <span className="relative z-10">{item.label}</span>
                 </button>
               )
@@ -383,9 +382,7 @@ export default function ProfilePage() {
                     onClick={() => toggleEdit('personal')}
                     className="flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-[#E3D8CC] dark:border-white/20 text-[12.5px] font-medium text-[#322119] dark:text-white hover:bg-[#F1E6D7]/60 active:scale-[0.97] transition-all duration-150"
                   >
-                    <span className="material-symbols-outlined text-[16px]">
-                      {editMode.personal ? 'close' : 'edit'}
-                    </span>
+                    <AppIcon name={editMode.personal ? 'close' : 'edit'} size={15} />
                     <span>{editMode.personal ? 'Cancel' : 'Edit'}</span>
                   </button>
                 </div>
@@ -476,7 +473,7 @@ export default function ProfilePage() {
                       disabled={saving !== null}
                     >
                       {saving === 'personal' ? (
-                        <span className="material-symbols-outlined animate-spin text-[18px]">refresh</span>
+                        <AppIcon name="refresh" size={17} className="animate-spin" />
                       ) : (
                         'Save Personal Info'
                       )}
@@ -529,9 +526,7 @@ export default function ProfilePage() {
                     onClick={() => toggleEdit('regional')}
                     className="flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-[#E3D8CC] dark:border-white/20 text-[12.5px] font-medium text-[#322119] dark:text-white hover:bg-[#F1E6D7]/60 active:scale-[0.97] transition-all duration-150"
                   >
-                    <span className="material-symbols-outlined text-[16px]">
-                      {editMode.regional ? 'close' : 'edit'}
-                    </span>
+                    <AppIcon name={editMode.regional ? 'close' : 'edit'} size={15} />
                     <span>{editMode.regional ? 'Cancel' : 'Edit'}</span>
                   </button>
                 </div>
@@ -552,9 +547,7 @@ export default function ProfilePage() {
                         <option value="te-IN">తెలుగు (Telugu)</option>
                         <option value="ta-IN">தமிழ் (Tamil)</option>
                       </select>
-                      <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[#8B6250]">
-                        expand_more
-                      </span>
+                      <AppIcon name="expand_more" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[#8B6250]" />
                     </div>
                   ) : (
                     <div className="flex items-center gap-2.5">
@@ -578,7 +571,7 @@ export default function ProfilePage() {
                       disabled={saving !== null}
                     >
                       {saving === 'regional' ? (
-                        <span className="material-symbols-outlined animate-spin text-[18px]">refresh</span>
+                        <AppIcon name="refresh" size={17} className="animate-spin" />
                       ) : (
                         'Save Preferences'
                       )}
@@ -655,7 +648,7 @@ export default function ProfilePage() {
                   <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
                     <div className="flex items-start gap-3.5">
                       <div className="w-10 h-10 rounded-xl bg-[#F1E6D7] dark:bg-white/10 flex items-center justify-center text-[#8B6250] shrink-0">
-                        <span className="material-symbols-outlined text-[22px]">install_mobile</span>
+                        <AppIcon name="install_mobile" size={22} />
                       </div>
                       <div>
                         <h4 className="text-[15px] font-semibold text-[#322119] dark:text-white">
@@ -671,7 +664,7 @@ export default function ProfilePage() {
                     <div>
                       {isStandalone || isInstalled ? (
                         <span className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#78B39B]/20 text-[#2C6B50] dark:text-[#78B39B] text-xs font-medium">
-                          <span className="material-symbols-outlined text-[15px]">check_circle</span>
+                          <AppIcon name="check_circle" size={15} />
                           <span>Installed</span>
                         </span>
                       ) : (
@@ -679,7 +672,7 @@ export default function ProfilePage() {
                           onClick={() => promptInstall()}
                           className="px-5 py-2.5 rounded-full bg-[#322119] dark:bg-white text-white dark:text-[#322119] text-xs font-medium hover:scale-105 active:scale-[0.97] transition-all duration-150 shadow-sm flex items-center gap-1.5"
                         >
-                          <span className="material-symbols-outlined text-[16px]">download</span>
+                          <AppIcon name="download" size={16} />
                           <span>Install App</span>
                         </button>
                       )}

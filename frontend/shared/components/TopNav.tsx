@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import RadialNav from './RadialNav'
+import AppIcon from './AppIcon'
 
 const LANGUAGES = [
   { code: 'en-IN', native: 'English' },
@@ -65,7 +66,7 @@ export default function TopNav() {
             className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center bg-primary text-on-primary hover:bg-primary/90 shadow-sm transition-all duration-150 hover:scale-[1.02] active:scale-[0.98]"
             title="New Chat"
           >
-            <span className="material-symbols-outlined text-[18px] sm:text-[20px]">add</span>
+            <AppIcon name="add" size={19} />
           </button>
         </div>
       </div>

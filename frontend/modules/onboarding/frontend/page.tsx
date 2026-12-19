@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { getOnboardingStatus, submitOnboarding, safeLogError } from '@/core/api'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
+import AppIcon from '@/shared/components/AppIcon'
 
 interface ConsentState {
   eligibility: boolean
@@ -204,7 +205,7 @@ export default function OnboardingPage() {
               {/* Header */}
               <div className="text-center space-y-2 pb-1">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-label-md font-semibold tracking-wide">
-                  <span className="material-symbols-outlined text-[15px]">verified_user</span>
+                  <AppIcon name="verified_user" size={15} />
                   <span>Informed Digital Consent &amp; Privacy Agreement</span>
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-headline-md font-bold text-primary dark:text-white tracking-tight">
@@ -250,7 +251,7 @@ export default function OnboardingPage() {
                   <div className="space-y-1 flex-1">
                     <div className="flex items-center justify-between">
                       <p className="font-bold text-on-surface dark:text-white flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[17px] text-primary">person_check</span>
+                        <AppIcon name="person_check" size={17} className="text-primary" />
                         1. Age Eligibility &amp; Legal Capacity
                       </p>
                       <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-on-surface-variant dark:text-white/70">
@@ -281,7 +282,7 @@ export default function OnboardingPage() {
                   <div className="space-y-1.5 flex-1">
                     <div className="flex items-center justify-between">
                       <p className="font-bold text-on-surface dark:text-white flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[17px] text-primary">healing</span>
+                        <AppIcon name="healing" size={17} className="text-primary" />
                         2. Non-Clinical AI Support &amp; Helplines
                       </p>
                       <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
@@ -315,7 +316,7 @@ export default function OnboardingPage() {
                   <div className="space-y-1 flex-1">
                     <div className="flex items-center justify-between">
                       <p className="font-bold text-on-surface dark:text-white flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[17px] text-primary">lock</span>
+                        <AppIcon name="lock" size={17} className="text-primary" />
                         3. Privacy &amp; AES-256 Confidentiality
                       </p>
                       <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
@@ -346,7 +347,7 @@ export default function OnboardingPage() {
                   <div className="space-y-1 flex-1">
                     <div className="flex items-center justify-between">
                       <p className="font-bold text-on-surface dark:text-white flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[17px] text-primary">gavel</span>
+                        <AppIcon name="gavel" size={17} className="text-primary" />
                         4. Terms of Care &amp; Sanctuary Standards
                       </p>
                       <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-on-surface-variant dark:text-white/70">
@@ -377,7 +378,7 @@ export default function OnboardingPage() {
                 }`}
               >
                 <span>Accept Terms &amp; Enter Sanctuary</span>
-                <span className="material-symbols-outlined text-lg">arrow_forward</span>
+                <AppIcon name="arrow_forward" size={17} />
               </button>
             </div>
           )}
@@ -387,7 +388,7 @@ export default function OnboardingPage() {
             <div className="space-y-6 animate-fade-in">
               <div className="space-y-2 text-center">
                 <span className="inline-block p-3 rounded-2xl bg-primary/10 text-primary mb-1">
-                  <span className="material-symbols-outlined text-2xl">badge</span>
+                  <AppIcon name="badge" size={22} />
                 </span>
                 <h2 className="text-2xl sm:text-3xl font-headline-md font-bold text-on-surface dark:text-white">
                   What should Mythri call you?
@@ -427,7 +428,7 @@ export default function OnboardingPage() {
                   className="flex-1 py-3.5 rounded-2xl bg-primary text-on-primary font-semibold text-sm shadow-lg shadow-primary/25 hover:brightness-105 active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   <span>Continue</span>
-                  <span className="material-symbols-outlined text-base">arrow_forward</span>
+                  <AppIcon name="arrow_forward" size={16} />
                 </button>
               </div>
             </div>
@@ -438,7 +439,7 @@ export default function OnboardingPage() {
             <div className="space-y-6 animate-fade-in">
               <div className="space-y-2 text-center">
                 <span className="inline-block p-3 rounded-2xl bg-primary/10 text-primary mb-1">
-                  <span className="material-symbols-outlined text-2xl">calendar_today</span>
+                  <AppIcon name="calendar_today" size={22} />
                 </span>
                 <h2 className="text-2xl sm:text-3xl font-headline-md font-bold text-on-surface dark:text-white">
                   How old are you, {preferredName}?
@@ -503,7 +504,7 @@ export default function OnboardingPage() {
                   className="flex-1 py-3.5 rounded-2xl bg-primary text-on-primary font-semibold text-sm shadow-lg shadow-primary/25 hover:brightness-105 active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   <span>Continue</span>
-                  <span className="material-symbols-outlined text-base">arrow_forward</span>
+                  <AppIcon name="arrow_forward" size={16} />
                 </button>
               </div>
             </div>
@@ -514,7 +515,7 @@ export default function OnboardingPage() {
             <div className="space-y-6 animate-fade-in">
               <div className="space-y-2 text-center">
                 <span className="inline-block p-3 rounded-2xl bg-primary/10 text-primary mb-1">
-                  <span className="material-symbols-outlined text-2xl">translate</span>
+                  <AppIcon name="translate" size={22} />
                 </span>
                 <h2 className="text-2xl sm:text-3xl font-headline-md font-bold text-on-surface dark:text-white">
                   Which language feels most natural?
@@ -542,7 +543,7 @@ export default function OnboardingPage() {
                       <div className="flex justify-between items-start">
                         <span className="text-xs font-bold">{lang.name}</span>
                         {isSelected && (
-                          <span className="material-symbols-outlined text-primary text-base">check_circle</span>
+                          <AppIcon name="check_circle" size={16} className="text-primary" />
                         )}
                       </div>
                       <span className="text-base font-semibold mt-1 opacity-90">{lang.native}</span>
@@ -576,7 +577,7 @@ export default function OnboardingPage() {
                   ) : (
                     <>
                       <span>Complete Setup</span>
-                      <span className="material-symbols-outlined text-base">sparkles</span>
+                      <AppIcon name="sparkles" size={16} />
                     </>
                   )}
                 </button>
@@ -588,7 +589,7 @@ export default function OnboardingPage() {
           {currentStep === 4 && (
             <div className="py-10 text-center space-y-5 animate-fade-in">
               <div className="w-20 h-20 mx-auto rounded-full bg-primary/20 flex items-center justify-center text-primary shadow-xl shadow-primary/20 animate-pulse">
-                <span className="material-symbols-outlined text-4xl">spa</span>
+                <AppIcon name="spa" size={32} />
               </div>
               <div className="space-y-1.5">
                 <h2 className="text-2xl font-headline-md font-bold text-primary dark:text-white">

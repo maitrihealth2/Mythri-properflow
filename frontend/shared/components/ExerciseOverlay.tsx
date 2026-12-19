@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
+import AppIcon from '@/shared/components/AppIcon'
 
 export default function ExerciseOverlay({ exerciseMode, onClose }: { exerciseMode: string | null, onClose: () => void }) {
   const [breathPhase, setBreathPhase] = useState({ text: 'INHALE', size: 'w-40 h-40 md:w-24 md:h-24', color: 'bg-primary/50 md:bg-primary/40' })
@@ -79,7 +80,7 @@ export default function ExerciseOverlay({ exerciseMode, onClose }: { exerciseMod
         {exerciseData && (
           <>
             <div className="flex items-center gap-3">
-              <span className="material-symbols-outlined text-primary text-[32px]">self_improvement</span>
+              <AppIcon name="self_improvement" size={30} className="text-primary" />
               <h2 className="text-headline-md font-headline-md text-primary">{exerciseData.title}</h2>
             </div>
             <p className="text-body-md text-on-surface-variant leading-relaxed">
@@ -119,7 +120,7 @@ export default function ExerciseOverlay({ exerciseMode, onClose }: { exerciseMod
           onClick={onClose}
           className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border border-error/30 text-error text-label-md font-label-md hover:bg-error/10 active:scale-95 transition-all duration-200"
         >
-          <span className="material-symbols-outlined text-[18px]">close</span>
+          <AppIcon name="close" size={18} />
           End Exercise
         </button>
 
@@ -131,7 +132,7 @@ export default function ExerciseOverlay({ exerciseMode, onClose }: { exerciseMod
         
         {exerciseData && (
           <div className="flex flex-col items-center gap-2 text-center">
-            <span className="material-symbols-outlined text-primary text-[32px]">self_improvement</span>
+            <AppIcon name="self_improvement" size={30} className="text-primary" />
             <h2 className="text-headline-md font-headline-md text-primary">{exerciseData.title}</h2>
             <p className="text-body-sm text-on-surface-variant">
               {exerciseData.description}
@@ -155,7 +156,7 @@ export default function ExerciseOverlay({ exerciseMode, onClose }: { exerciseMod
           onClick={onClose}
           className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border border-error/30 text-error text-label-md font-label-md hover:bg-error/10 active:scale-95 transition-all duration-200"
         >
-          <span className="material-symbols-outlined text-[18px]">close</span>
+          <AppIcon name="close" size={18} />
           End Exercise
         </button>
 

@@ -7,6 +7,7 @@ import { getHistory, getTranscript } from '@/core/api'
 import { fetchWithSWR, getCached, invalidateCached } from '@/core/moduleCache'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
+import AppIcon from '@/shared/components/AppIcon'
 import { motion, AnimatePresence } from 'framer-motion'
 import { RefreshCw, Sparkles, MessageSquare, Mic } from 'lucide-react'
 
@@ -192,7 +193,7 @@ export default function HistoryPage() {
           className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center bg-white/85 dark:bg-[#1E1B22]/85 backdrop-blur-md shadow-xs border border-[#E3D8CC]/80 dark:border-white/10 text-[#322119] dark:text-white/90 hover:scale-105 active:scale-[0.97] transition-all duration-150"
           title="Return to Sanctuary"
         >
-          <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+          <AppIcon name="arrow_back" size={18} />
         </Link>
         <div className="h-8 sm:h-9 px-3.5 rounded-full bg-white/85 dark:bg-[#1E1B22]/85 backdrop-blur-md shadow-xs border border-[#E3D8CC]/80 dark:border-white/10 flex items-center select-none">
           <span className="font-serif text-[14px] sm:text-[15px] font-medium tracking-tight text-[#322119] dark:text-white/90">Reflections</span>
@@ -215,7 +216,7 @@ export default function HistoryPage() {
           className="h-8 sm:h-9 px-3.5 rounded-full bg-[#322119] dark:bg-white text-[#FAF6F0] dark:text-[#322119] text-[12px] font-medium flex items-center gap-1.5 hover:scale-105 active:scale-[0.97] transition-all duration-150 shadow-xs"
           title="Begin New Reflection"
         >
-          <span className="material-symbols-outlined leading-none" style={{ fontSize: '16px' }}>add</span>
+          <AppIcon name="add" size={16} />
           <span className="hidden sm:inline">New Chat</span>
         </button>
       </div>
@@ -307,7 +308,7 @@ export default function HistoryPage() {
               </div>
             ) : filteredSessions.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-8 text-center rounded-3xl bg-white/70 dark:bg-[#1E1B22]/70 backdrop-blur-md border border-[#E3D8CC]/70 dark:border-white/10 h-64">
-                <span className="material-symbols-outlined text-4xl text-[#8B6250] mb-2 opacity-60">history_edu</span>
+                <AppIcon name="history_edu" size={34} className="text-[#8B6250] mb-2 opacity-60" />
                 <p className="text-[14px] text-[#322119] dark:text-zinc-200 font-medium">No reflections recorded yet.</p>
                 <p className="text-[12px] text-[#756A62] dark:text-zinc-400 mt-1 max-w-xs">Whenever you speak with Mythri, your thoughts are gently preserved here.</p>
                 <button
@@ -353,9 +354,7 @@ export default function HistoryPage() {
                             : 'bg-[#F1E6D7]/80 dark:bg-white/10 text-[#8B6250] dark:text-zinc-300 group-hover:bg-[#E8DFD5]'
                         }`}
                       >
-                        <span className="material-symbols-outlined text-[20px]">
-                          {isVoice ? 'mic' : 'chat_bubble'}
-                        </span>
+                        <AppIcon name={isVoice ? 'mic' : 'chat_bubble'} size={19} />
                       </div>
                       <div className="flex flex-col min-w-0">
                         <div className="flex items-center gap-2">
@@ -373,15 +372,15 @@ export default function HistoryPage() {
                         </div>
                       </div>
                     </div>
-                    <span
-                      className={`material-symbols-outlined text-[20px] transition-transform duration-200 ${
+                    <AppIcon
+                      name="chevron_right"
+                      size={19}
+                      className={`transition-transform duration-200 ${
                         isActive
                           ? 'text-[#322119] dark:text-white translate-x-0.5'
                           : 'text-[#8B6250]/40 group-hover:text-[#8B6250] group-hover:translate-x-0.5'
                       }`}
-                    >
-                      chevron_right
-                    </span>
+                    />
                   </motion.button>
                 )
               })}
@@ -421,7 +420,7 @@ export default function HistoryPage() {
                     onClick={() => handleResume(selectedSession.session_id)}
                     className="px-5 py-2 bg-[#322119] dark:bg-white text-[#FAF6F0] dark:text-[#322119] rounded-full text-[13px] font-medium flex items-center gap-1.5 hover:scale-105 active:scale-[0.97] transition-all duration-150 shadow-sm"
                   >
-                    <span className="material-symbols-outlined text-[17px]">open_in_new</span>
+                    <AppIcon name="open_in_new" size={17} />
                     <span>Resume Session</span>
                   </button>
                 </div>
@@ -475,7 +474,7 @@ export default function HistoryPage() {
           ) : (
             <div className="flex flex-col items-center justify-center text-center p-8 space-y-4 h-full">
               <div className="w-20 h-20 rounded-full bg-[#F1E6D7] dark:bg-white/10 flex items-center justify-center text-[#8B6250] dark:text-zinc-200">
-                <span className="material-symbols-outlined text-4xl">auto_stories</span>
+                <AppIcon name="auto_stories" size={34} />
               </div>
               <div className="max-w-sm">
                 <h3 className="font-serif text-[20px] font-medium text-[#322119] dark:text-[#FAF6EE] mb-1">
@@ -489,7 +488,7 @@ export default function HistoryPage() {
                 onClick={handleNewChat}
                 className="bg-[#322119] dark:bg-white text-[#FAF6F0] dark:text-[#322119] px-6 py-2.5 rounded-full text-[13px] font-medium flex items-center gap-1.5 hover:scale-105 active:scale-[0.97] transition-all duration-150 shadow-sm"
               >
-                <span className="material-symbols-outlined text-[18px]">add</span> Begin New Reflection
+                <AppIcon name="add" size={18} /> Begin New Reflection
               </button>
             </div>
           )}
@@ -524,7 +523,7 @@ export default function HistoryPage() {
               onClick={() => setModalOpen(false)}
               className="w-8 h-8 rounded-full flex items-center justify-center text-[#756A62] hover:text-[#322119] hover:bg-[#F1E6D7]/60 active:scale-[0.97] transition-all duration-150"
             >
-              <span className="material-symbols-outlined text-[20px]">close</span>
+              <AppIcon name="close" size={20} />
             </button>
           </div>
 
@@ -564,7 +563,7 @@ export default function HistoryPage() {
               className="flex-[1.5] py-2.5 px-4 rounded-full bg-[#322119] dark:bg-white text-white dark:text-[#322119] text-xs font-medium flex justify-center items-center gap-1.5 shadow-sm active:scale-[0.97] transition-all duration-150"
             >
               <span>Resume</span>
-              <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+              <AppIcon name="arrow_forward" size={16} />
             </button>
           </div>
         </div>

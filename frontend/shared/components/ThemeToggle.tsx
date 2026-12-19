@@ -2,6 +2,7 @@
 
 import { useTheme } from 'next-themes'
 import { useEffect, useState } from 'react'
+import { Moon, Sun } from 'lucide-react'
 
 export default function ThemeToggle() {
   const [mounted, setMounted] = useState(false)
@@ -13,8 +14,12 @@ export default function ThemeToggle() {
 
   if (!mounted) {
     return (
-      <button className="material-symbols-outlined text-primary bg-white/60 backdrop-blur-md border border-white/50 p-2 rounded-full shadow-sm w-[42px] h-[42px] dark:bg-white/10 dark:border-white/20">
-        light_mode
+      <button
+        type="button"
+        aria-label="Toggle theme"
+        className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center text-primary bg-white/85 backdrop-blur-md border border-[#E3D8CC]/80 rounded-full shadow-xs dark:bg-[#1E1B22]/85 dark:border-white/10"
+      >
+        <Sun size={17} strokeWidth={1.9} />
       </button>
     )
   }
@@ -23,11 +28,13 @@ export default function ThemeToggle() {
 
   return (
     <button
+      type="button"
       onClick={() => setTheme(isDark ? 'light' : 'dark')}
-      className="material-symbols-outlined text-primary dark:text-white/90 bg-white/60 backdrop-blur-md border border-white/50 shadow-sm hover:bg-white/80 p-2 rounded-full transition-all duration-150 active:scale-[0.98] hover:scale-[1.02] dark:bg-white/10 dark:border-white/20 dark:hover:bg-white/20"
+      className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center text-primary dark:text-white/90 bg-white/85 backdrop-blur-md border border-[#E3D8CC]/80 shadow-xs hover:bg-white transition-all duration-150 active:scale-[0.97] hover:scale-105 rounded-full dark:bg-[#1E1B22]/85 dark:border-white/10 dark:hover:bg-[#1E1B22] cursor-pointer"
       title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+      aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
     >
-      {isDark ? 'light_mode' : 'dark_mode'}
+      {isDark ? <Sun size={17} strokeWidth={1.9} /> : <Moon size={17} strokeWidth={1.9} />}
     </button>
   )
 }

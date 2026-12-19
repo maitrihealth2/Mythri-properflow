@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { submitOnboarding } from '@/core/api'
+import AppIcon from '@/shared/components/AppIcon'
 import ChoiceBubble from './components/ChoiceBubble'
 import { onboardingService, OnboardingMessage, OnboardingState } from './services/onboardingService'
 import MythriAura from '@/shared/components/MythriAura'
@@ -152,7 +153,7 @@ export default function OnboardingFlow() {
               disabled={!consent.eligibility || !consent.nda}
               className="mt-6 sm:mt-8 py-3.5 sm:py-4 w-full bg-primary text-white rounded-full font-label-md text-xs sm:text-sm transition-all hover:scale-[1.01] disabled:opacity-40 shadow-md flex items-center justify-center gap-2"
             >
-              Enter Sanctuary <span className="material-symbols-outlined text-[16px] sm:text-[18px]">arrow_forward</span>
+              Enter Sanctuary <AppIcon name="arrow_forward" size={17} />
             </button>
           </div>
         </main>

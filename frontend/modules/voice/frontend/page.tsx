@@ -8,6 +8,7 @@ import { useMitraStore } from '@/shared/stores/mitraStore'
 import ExerciseOverlay from '@/shared/components/ExerciseOverlay'
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
 import LanguageSwapIcon from '@/shared/components/LanguageSwapIcon'
+import AppIcon from '@/shared/components/AppIcon'
 import { motion } from 'framer-motion'
 import MythriAura, { AuraState } from '@/shared/components/MythriAura'
 
@@ -832,9 +833,7 @@ export default function VoiceModePage() {
               <span className="text-[10.5px] font-bold tracking-wider uppercase leading-none">
                 {currentLang}
               </span>
-              <span className={`material-symbols-outlined text-[13px] leading-none transition-transform duration-200 ${langMenuOpen ? 'rotate-180' : ''}`}>
-                expand_more
-              </span>
+              <AppIcon name="expand_more" size={14} className={`transition-transform duration-200 ${langMenuOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {/* Language Menu */}
@@ -894,9 +893,7 @@ export default function VoiceModePage() {
             {/* Mute Button */}
             <button onClick={toggleMute} disabled={isPaused} className="group flex flex-col items-center gap-2 disabled:opacity-50 transition-transform active:scale-95" title={isMuted ? "Unmute" : "Mute"}>
               <div className={`w-12 h-12 md:w-14 md:h-14 rounded-full border flex items-center justify-center transition-all duration-200 shadow-sm backdrop-blur-md ${isMuted ? 'border-error text-error bg-error/10 dark:bg-error/20 dark:border-error/40' : 'border-outline/30 dark:border-white/20 text-on-surface-variant dark:text-white/80 bg-white/50 dark:bg-white/5 hover:bg-white/80 dark:hover:bg-white/15'}`}>
-                <span className="material-symbols-outlined text-[20px] md:text-[22px] leading-none" style={{ fontVariationSettings: isMuted ? "'FILL' 1" : "'FILL' 0" }}>
-                  {isMuted ? 'mic_off' : 'mic'}
-                </span>
+                <AppIcon name={isMuted ? 'mic_off' : 'mic'} size={21} filled={isMuted} />
               </div>
             </button>
 
@@ -904,16 +901,14 @@ export default function VoiceModePage() {
             <button onClick={togglePause} className="group relative flex items-center justify-center mx-1 md:mx-0 transition-transform active:scale-95" title={isPaused ? "Resume" : "Pause"}>
               <div className="absolute inset-0 bg-primary dark:bg-[#7A4A5F] opacity-20 dark:opacity-30 rounded-full scale-125 md:scale-150 blur-xl transition-all group-hover:scale-150 md:group-hover:scale-[1.7]"></div>
               <div className={`w-14 h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center transition-all duration-200 shadow-xl relative z-10 ${isPaused ? 'bg-white/40 dark:bg-white/10 text-primary dark:text-[#D0BCFF] border-2 border-primary/50 dark:border-[#D0BCFF]/60 backdrop-blur-md' : 'bg-primary dark:bg-[#7A4A5F] text-white hover:bg-primary/90 dark:hover:bg-[#8D586F] shadow-primary/25 dark:shadow-[#7A4A5F]/40'}`}>
-                <span className="material-symbols-outlined text-[26px] md:text-[30px] leading-none" style={{ fontVariationSettings: "'FILL' 1" }}>
-                  {isPaused ? 'play_arrow' : 'pause'}
-                </span>
+                <AppIcon name={isPaused ? 'play_arrow' : 'pause'} size={26} filled />
               </div>
             </button>
 
             {/* End Call Button */}
             <button onClick={handleStopConversation} className="group flex flex-col items-center gap-2 transition-transform active:scale-95" title="End call and go to text chat">
               <div className="w-12 h-12 md:w-14 md:h-14 rounded-full bg-error/10 dark:bg-error/20 border border-error/20 dark:border-error/30 flex items-center justify-center text-error hover:bg-error hover:text-white dark:hover:bg-error dark:hover:text-white transition-all duration-200 shadow-sm backdrop-blur-md">
-                <span className="material-symbols-outlined text-[20px] md:text-[22px] leading-none" style={{ fontVariationSettings: "'FILL' 1" }}>call_end</span>
+                <AppIcon name="call_end" size={21} filled />
               </div>
             </button>
           </div>

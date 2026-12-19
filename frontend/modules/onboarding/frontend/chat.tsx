@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useRouter } from 'next/navigation'
 import { submitOnboarding } from '@/core/api'
+import AppIcon from '@/shared/components/AppIcon'
 
 type Message = {
   id: string
@@ -420,7 +421,7 @@ export default function OnboardingChat() {
             exit={{ opacity: 0, scale: 0.9 }}
             className="fixed top-8 left-1/2 -translate-x-1/2 bg-[#603347] text-white px-6 py-3 rounded-full font-label-md flex items-center gap-3 shadow-[0_8px_30px_rgba(96,51,71,0.25)] z-[100]"
           >
-            <span className="material-symbols-outlined text-[20px]">check_circle</span>
+            <AppIcon name="check_circle" size={20} />
             Sanctuary blueprint saved successfully
           </motion.div>
         )}

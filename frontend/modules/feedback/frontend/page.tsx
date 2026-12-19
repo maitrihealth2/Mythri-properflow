@@ -14,6 +14,7 @@ import { getCached, setCached, invalidateCached } from '@/core/moduleCache'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
 
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
+import AppIcon from '@/shared/components/AppIcon'
 
 
 
@@ -269,23 +270,15 @@ function StarRating({
 
             >
 
-              <span
-
-                className={`material-symbols-outlined text-[26px] sm:text-[30px] transition-colors ${filled
-
-                    ? 'text-amber-500 fill-current drop-shadow-sm'
-
-                    : 'text-outline/30 dark:text-white/20'
-
-                  }`}
-
-                style={{ fontVariationSettings: filled ? "'FILL' 1" : "'FILL' 0" }}
-
-              >
-
-                star
-
-              </span>
+              <AppIcon
+                name="star"
+                size={27}
+                filled={filled}
+                className={`transition-colors ${filled
+                  ? 'text-amber-500 drop-shadow-sm'
+                  : 'text-outline/30 dark:text-white/20'
+                }`}
+              />
 
             </motion.button>
 
@@ -549,11 +542,7 @@ function FeedbackContent() {
 
           <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-primary/10 dark:bg-primary/20 text-primary dark:text-[#d0bcff] text-xs font-label-md font-semibold mb-1">
 
-            <span className="material-symbols-outlined text-[16px]">
-
-              {isExitFlow ? 'spa' : 'star'}
-
-            </span>
+            <AppIcon name={isExitFlow ? 'spa' : 'star'} size={16} />
 
             {isExitFlow ? 'Post-Session Reflection' : 'Community Experience'}
 
@@ -591,7 +580,7 @@ function FeedbackContent() {
 
               <div className="w-16 h-16 rounded-full bg-primary/10 text-primary flex items-center justify-center shadow-inner">
 
-                <span className="material-symbols-outlined text-[36px]">check</span>
+                <AppIcon name="check" size={32} strokeWidth={2.4} />
 
               </div>
 
@@ -621,7 +610,7 @@ function FeedbackContent() {
 
                 <div className="flex items-center gap-2 text-primary font-bold">
 
-                  <span className="material-symbols-outlined text-[18px]">straighten</span>
+                  <AppIcon name="straighten" size={18} />
 
                   <span>User Feedback Survey — 1–5 Stars</span>
 
@@ -643,7 +632,7 @@ function FeedbackContent() {
 
                 <h3 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant dark:text-white/60 flex items-center gap-1.5 px-1">
 
-                  <span className="material-symbols-outlined text-[16px] text-primary">chat</span>
+                  <AppIcon name="chat" size={16} className="text-primary" />
 
                   Conversation &amp; Interaction Experience (Questions 1–10)
 
@@ -709,7 +698,7 @@ function FeedbackContent() {
 
                   <span className="text-[10px] sm:text-xs font-bold uppercase px-3 py-1 rounded-full bg-primary text-on-primary shadow-sm flex items-center gap-1">
 
-                    <span className="material-symbols-outlined text-[14px]">verified</span>
+                    <AppIcon name="verified" size={14} />
 
                     Crucial Validation Question
 
@@ -763,7 +752,7 @@ function FeedbackContent() {
 
                   <span className="text-[10px] sm:text-xs font-bold uppercase px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center gap-1">
 
-                    <span className="material-symbols-outlined text-[14px]">star</span>
+                    <AppIcon name="star" size={14} />
 
                     Overall Rating
 
@@ -815,7 +804,7 @@ function FeedbackContent() {
 
                 <label htmlFor="comments" className="text-xs sm:text-sm font-label-md font-semibold text-primary dark:text-white flex items-center gap-1.5">
 
-                  <span className="material-symbols-outlined text-[18px]">edit_note</span>
+                  <AppIcon name="edit_note" size={18} />
 
                   Detailed Thoughts &amp; Suggestions (Optional)
 
@@ -893,7 +882,7 @@ function FeedbackContent() {
 
                     <>
 
-                      <span className="material-symbols-outlined animate-spin text-[18px]">sync</span>
+                      <AppIcon name="sync" size={17} className="animate-spin" />
 
                       Submitting...
 
@@ -903,7 +892,7 @@ function FeedbackContent() {
 
                     <>
 
-                      <span className="material-symbols-outlined text-[18px]">send</span>
+                      <AppIcon name="send" size={17} />
 
                       Submit Reflection
 

@@ -6,6 +6,7 @@ import { useAuth } from '@/shared/components/contexts/AuthContext'
 import ExerciseOverlay from '@/shared/components/ExerciseOverlay'
 import SanctuaryNavRail from '@/shared/components/SanctuaryNavRail'
 import LanguageSwapIcon from '@/shared/components/LanguageSwapIcon'
+import AppIcon from '@/shared/components/AppIcon'
 import { motion } from 'framer-motion'
 import PersonaOverlay from '@/shared/components/PersonaOverlay'
 import TypingIndicator from '@/shared/components/TypingIndicator'
@@ -917,7 +918,7 @@ export default function ConsultationPage() {
         }`}
       >
         <div className="bg-[#322119] dark:bg-[#1E1B22] text-[#FAF6F0] px-3.5 py-1.5 rounded-full shadow-md flex items-center gap-1.5 border border-[#E3D8CC]/30 text-[11.5px] font-medium backdrop-blur-md">
-          <span className="material-symbols-outlined text-[#78B39B] leading-none" style={{ fontSize: '15px' }}>check_circle</span>
+          <AppIcon name="check_circle" size={15} className="text-[#78B39B]" />
           <span>{langToast}</span>
         </div>
       </div>
@@ -942,12 +943,7 @@ export default function ConsultationPage() {
           <span className="text-[11px] font-bold tracking-wider uppercase leading-none">
             {language.split('-')[0]}
           </span>
-          <span
-            className={`material-symbols-outlined leading-none transition-transform duration-200 ${langMenuOpen ? 'rotate-180' : ''}`}
-            style={{ fontSize: '15px' }}
-          >
-            expand_more
-          </span>
+          <AppIcon name="expand_more" size={15} className={`transition-transform duration-200 ${langMenuOpen ? 'rotate-180' : ''}`} />
         </button>
 
         {/* ── Compact Language Dropdown Menu ── */}
@@ -977,7 +973,7 @@ export default function ConsultationPage() {
                     <span>{lang.name}</span>
                   </span>
                   {isSelected && (
-                    <span className="material-symbols-outlined leading-none" style={{ fontSize: '15px' }}>check</span>
+                    <AppIcon name="check" size={15} />
                   )}
                 </button>
               )
@@ -1040,7 +1036,7 @@ export default function ConsultationPage() {
                     {m.is_last_in_group && m.is_crisis && m.helplines && m.helplines.length > 0 && (
                       <div className="mt-1 p-3.5 bg-error-container/80 backdrop-blur-sm border border-error/20 rounded-xl text-xs">
                         <span className="text-error block mb-1 font-bold flex items-center gap-1.5">
-                          <span className="material-symbols-outlined leading-none" style={{ fontSize: '16px' }}>emergency</span> Helpline Information
+                          <AppIcon name="emergency" size={16} /> Helpline Information
                         </span>
                         <ul className="list-disc pl-4 space-y-0.5 text-on-error-container">
                           {m.helplines.map((h, hi) => <li key={hi}>{h}</li>)}
@@ -1050,7 +1046,7 @@ export default function ConsultationPage() {
                     {/* RAG badge — only on last bubble of group */}
                     {m.is_last_in_group && m.rag_used && (
                       <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#8B6250] dark:text-[#CBB8A9] bg-white/60 dark:bg-white/10 px-2.5 py-0.5 rounded-full w-fit border border-[#E3D8CC]/50 dark:border-white/10 shadow-xs">
-                        <span className="material-symbols-outlined leading-none" style={{ fontSize: '13px' }}>library_books</span>
+                        <AppIcon name="library_books" size={13} />
                         <span>Sanctuary Library Referenced</span>
                       </div>
                     )}
@@ -1106,7 +1102,7 @@ export default function ConsultationPage() {
                 title="Voice Conversation"
                 className="w-9 h-9 rounded-full flex items-center justify-center text-[#8B6250] hover:bg-[#F1E6D7]/60 dark:hover:bg-white/10 active:scale-95 transition-all"
               >
-                <span className="material-symbols-outlined leading-none" style={{ fontSize: '19px' }}>mic</span>
+                <AppIcon name="mic" size={18} />
               </button>
               <button
                 onClick={() => handleTextSend()}
@@ -1118,7 +1114,7 @@ export default function ConsultationPage() {
                 }`}
                 title="Send message"
               >
-                <span className="material-symbols-outlined leading-none" style={{ fontSize: '18px' }}>arrow_upward</span>
+                <AppIcon name="arrow_upward" size={18} />
               </button>
             </div>
           </div>

@@ -22,8 +22,27 @@ import {
   disableAdminMaintenanceMode,
   getAdminFeedbackMode,
   setAdminFeedbackMode,
+  getAdminOverview,
+  getAdminRiskLogs,
+  getAdminAuditLogs,
+  getAdminThreatSummary,
+  unbanAdminHost,
+  getAdminFeatureFlags,
+  upsertAdminFeatureFlag,
   MaintenanceStatus
 } from '@/core/api'
+import AppIcon from '@/shared/components/AppIcon'
+import {
+  AdminOverviewPanel,
+  AdminSafetyLogsPanel,
+  AdminSecurityPanel,
+  AdminAuditLogsPanel,
+  AdminFeatureFlagsPanel,
+  AdminOverviewData,
+  RiskLogRecord,
+  AuditLogRecord,
+  FeatureFlagRecord,
+} from '@/shared/components/AdminOpsPanels'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 interface ConsentRecord {
@@ -490,9 +509,7 @@ function GlobalStatusModal({
         <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 ${
           isBlock ? 'bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-300' : 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300'
         }`}>
-          <span className="material-symbols-outlined text-3xl">
-            {isBlock ? 'block' : 'lock_open_right'}
-          </span>
+          <AppIcon name={isBlock ? 'block' : 'lock_open_right'} size={30} />
         </div>
 
         <h2 className="text-xl font-headline-md font-serif text-on-surface mb-2">
@@ -540,9 +557,26 @@ export default function AdminDashboard() {
   const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState('')
 
-  const [activeTab, setActiveTab] = useState<'users' | 'consents' | 'feedback'>('users')
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'safety' | 'security' | 'audit' | 'flags' | 'consents' | 'feedback'>('overview')
   const [search, setSearch] = useState('')
   const [isDarkMode, setIsDarkMode] = useState(false)
+
+  // Toast Notifications (replaces raw browser alert() dialogs)
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type })
+    window.setTimeout(() => {
+      setToast(prev => (prev?.message === message ? null : prev))
+    }, 3800)
+  }
+
+  // Operations Data State
+  const [overviewData, setOverviewData] = useState<AdminOverviewData | null>(null)
+  const [riskLogs, setRiskLogs] = useState<RiskLogRecord[]>([])
+  const [threatSummary, setThreatSummary] = useState<Record<string, any> | null>(null)
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([])
+  const [auditCategory, setAuditCategory] = useState<string>('')
+  const [featureFlags, setFeatureFlags] = useState<FeatureFlagRecord[]>([])
   
   // Data State
   const [users, setUsers] = useState<UserListRecord[]>([])
@@ -605,9 +639,10 @@ export default function AdminDashboard() {
     try {
       const res = await setAdminFeedbackMode(targetMode)
       setFeedbackMode(res.mode)
+      showToast(`Feedback flow switched to ${res.mode === 'new' ? 'New Flow' : 'Classic Flow'}`)
     } catch (e) {
       console.error('Failed to update feedback mode', e)
-      alert('Failed to update feedback mode')
+      showToast('Failed to update feedback mode', 'error')
     } finally {
       setFeedbackModeLoading(false)
     }
@@ -628,9 +663,10 @@ export default function AdminDashboard() {
       const updated = await setAdminMaintenanceMode(payload)
       setMaintenanceStatus(updated)
       setIsMaintenanceModalOpen(false)
+      showToast(updated.enabled ? 'Maintenance mode enabled' : 'Maintenance mode updated')
     } catch (e) {
       console.error(e)
-      alert('Failed to update maintenance mode')
+      showToast('Failed to update maintenance mode', 'error')
     } finally {
       setMaintenanceLoading(false)
     }
@@ -642,9 +678,10 @@ export default function AdminDashboard() {
       const updated = await disableAdminMaintenanceMode()
       setMaintenanceStatus(updated)
       setIsMaintenanceModalOpen(false)
+      showToast('Maintenance mode disabled — live traffic restored')
     } catch (e) {
       console.error(e)
-      alert('Failed to disable maintenance mode')
+      showToast('Failed to disable maintenance mode', 'error')
     } finally {
       setMaintenanceLoading(false)
     }
@@ -681,7 +718,7 @@ export default function AdminDashboard() {
         loadData(activeTab)
       }
     }
-  }, [activeTab, isAuthenticated, page, pageSize, search, userFilter])
+  }, [activeTab, isAuthenticated, page, pageSize, search, userFilter, auditCategory])
 
   // Optional: debounce search for users to avoid spamming
   useEffect(() => {
@@ -697,7 +734,7 @@ export default function AdminDashboard() {
       const res = await adminLogin({ email, password })
       sessionStorage.setItem('mb_admin_token', res.token)
       setIsAuthenticated(true)
-      loadData('users')
+      loadData('overview')
       loadFeedbackMode()
       loadMaintenanceStatus()
     } catch {
@@ -715,7 +752,10 @@ export default function AdminDashboard() {
   const loadData = async (tab: string) => {
     setLoading(true)
     try {
-      if (tab === 'users') {
+      if (tab === 'overview') {
+        const res = await getAdminOverview()
+        setOverviewData(res)
+      } else if (tab === 'users') {
         const skip = (page - 1) * pageSize
         const statusParam = userFilter === 'all' ? '' : userFilter
         const res = await getAdminUsers(search, skip, pageSize, statusParam)
@@ -724,6 +764,18 @@ export default function AdminDashboard() {
         if (typeof res.waitlist_count === 'number') setWaitlistCount(res.waitlist_count)
         if (typeof res.approved_count === 'number') setApprovedCount(res.approved_count)
         if (typeof res.blocked_count === 'number') setBlockedCount(res.blocked_count)
+      } else if (tab === 'safety') {
+        const res = await getAdminRiskLogs(150)
+        setRiskLogs(res.logs || [])
+      } else if (tab === 'security') {
+        const res = await getAdminThreatSummary()
+        setThreatSummary(res)
+      } else if (tab === 'audit') {
+        const res = await getAdminAuditLogs({ category: auditCategory || undefined, limit: 150 })
+        setAuditLogs(res.logs || [])
+      } else if (tab === 'flags') {
+        const res = await getAdminFeatureFlags()
+        setFeatureFlags(res.flags || [])
       } else if (tab === 'consents') {
         const res = await getAdminConsents()
         setConsents(res.consents)
@@ -734,8 +786,50 @@ export default function AdminDashboard() {
       }
     } catch (err) {
       console.error(err)
+      showToast(`Failed to load ${tab} data`, 'error')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleUnbanHost = async (ip: string) => {
+    try {
+      await unbanAdminHost(ip)
+      showToast(`Unbanned ${ip}`)
+      await loadData('security')
+    } catch (err) {
+      console.error('Failed to unban IP', err)
+      showToast(`Failed to unban ${ip}`, 'error')
+    }
+  }
+
+  const handleToggleFeatureFlag = async (flag: FeatureFlagRecord) => {
+    try {
+      await upsertAdminFeatureFlag({
+        feature_name: flag.feature_name,
+        is_active_for_all: !flag.is_active_for_all,
+        description: flag.description,
+      })
+      showToast(`Flag '${flag.feature_name}' ${!flag.is_active_for_all ? 'enabled' : 'disabled'} globally`)
+      await loadData('flags')
+    } catch (err) {
+      console.error('Failed to toggle flag', err)
+      showToast(`Failed to update flag '${flag.feature_name}'`, 'error')
+    }
+  }
+
+  const handleCreateFeatureFlag = async (name: string, description: string, enabled: boolean) => {
+    try {
+      await upsertAdminFeatureFlag({
+        feature_name: name,
+        is_active_for_all: enabled,
+        description,
+      })
+      showToast(`Saved feature flag '${name}'`)
+      await loadData('flags')
+    } catch (err) {
+      console.error('Failed to save flag', err)
+      showToast(`Failed to save flag '${name}'`, 'error')
     }
   }
 
@@ -806,9 +900,10 @@ export default function AdminDashboard() {
       if (activeUser && activeUser.id === userId) {
         setActiveUser(prev => prev ? { ...prev, is_active: !currentActive } : null)
       }
+      showToast(!currentActive ? 'User unblocked' : 'User blocked')
     } catch (err) {
       console.error("Failed to update user access status", err)
-      alert("Failed to update user access status")
+      showToast("Failed to update user access status", 'error')
     } finally {
       setStatusLoadingUser(null)
     }
@@ -822,9 +917,10 @@ export default function AdminDashboard() {
       await bulkUpdateAdminUserStatus(userIds, makeActive)
       setUsers(prev => prev.map(u => selectedUsers.has(u.id) ? { ...u, is_active: makeActive } : u))
       setSelectedUsers(new Set())
+      showToast(`${userIds.length} user(s) ${makeActive ? 'unblocked' : 'blocked'}`)
     } catch (err) {
       console.error("Bulk status change failed", err)
-      alert("Failed to update user access status")
+      showToast("Failed to update user access status", 'error')
     } finally {
       setBulkStatusLoading(false)
     }
@@ -850,9 +946,10 @@ export default function AdminDashboard() {
         } : null)
       }
       await loadData('users')
+      showToast(newStatus === 'approved' ? 'User approved' : 'User moved to waitlist')
     } catch (err) {
       console.error("Failed to update waitlist status", err)
-      alert("Failed to update user access status")
+      showToast("Failed to update user access status", 'error')
     } finally {
       setWaitlistLoadingUser(null)
     }
@@ -866,9 +963,10 @@ export default function AdminDashboard() {
       await bulkUpdateAdminUserWaitlist(userIds, targetStatus)
       setSelectedUsers(new Set())
       await loadData('users')
+      showToast(`${userIds.length} user(s) moved to ${targetStatus}`)
     } catch (err) {
       console.error("Bulk waitlist update failed", err)
-      alert("Failed to bulk update users")
+      showToast("Failed to bulk update users", 'error')
     } finally {
       setBulkWaitlistLoading(false)
     }
@@ -886,9 +984,10 @@ export default function AdminDashboard() {
       }
       setGlobalStatusModal({ open: false, action: 'block_all' })
       await loadData('users')
+      showToast(isBlock ? 'All users blocked' : 'All users unblocked')
     } catch (err) {
       console.error("Global status update failed", err)
-      alert("Failed to update status for all users")
+      showToast("Failed to update status for all users", 'error')
     } finally {
       setGlobalStatusLoading(false)
     }
@@ -905,9 +1004,10 @@ export default function AdminDashboard() {
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
+      showToast('User CSV exported')
     } catch (err) {
       console.error("Export failed", err)
-      alert("Failed to export user CSV")
+      showToast("Failed to export user CSV", 'error')
     }
   }
 
@@ -922,9 +1022,10 @@ export default function AdminDashboard() {
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
+      showToast('Session CSV exported')
     } catch (err) {
       console.error("Export session failed", err)
-      alert("Failed to export session CSV")
+      showToast("Failed to export session CSV", 'error')
     }
   }
 
@@ -1226,18 +1327,29 @@ export default function AdminDashboard() {
         <div className="flex-1 flex flex-col max-w-6xl mx-auto w-full px-8 py-6 overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 flex-shrink-0">
             <div className="flex space-x-1 border-b border-outline-variant/30 overflow-x-auto">
-              {(['users', 'consents', 'feedback'] as const).map((tab) => (
+              {([
+                { id: 'overview', label: 'Overview', count: null },
+                { id: 'users', label: 'Users', count: totalUsers || users.length },
+                { id: 'safety', label: 'Safety Logs', count: riskLogs.length || overviewData?.safety.risk_logs_total || null },
+                { id: 'security', label: 'Security', count: null },
+                { id: 'audit', label: 'Audit Logs', count: auditLogs.length || overviewData?.safety.audit_logs_total || null },
+                { id: 'flags', label: 'Feature Flags', count: featureFlags.length || overviewData?.features.total_flags || null },
+                { id: 'consents', label: 'Consents', count: consents.length || null },
+                { id: 'feedback', label: 'Feedback', count: feedbacks.length || overviewData?.feedback.total || null },
+              ] as const).map((tab) => (
                 <button
-                  key={tab}
-                  onClick={() => { setActiveTab(tab); setSearch('') }}
-                  className={`font-label-md px-5 py-2.5 capitalize transition-colors whitespace-nowrap ${
-                    activeTab === tab ? 'text-primary border-b-2 border-primary -mb-px' : 'text-on-surface-variant hover:text-on-surface'
+                  key={tab.id}
+                  onClick={() => { setActiveTab(tab.id); setSearch('') }}
+                  className={`font-label-md px-4 py-2.5 transition-colors whitespace-nowrap cursor-pointer ${
+                    activeTab === tab.id ? 'text-primary border-b-2 border-primary -mb-px' : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
-                  {tab}
-                  <span className="ml-2 text-xs bg-surface-dim text-on-surface-variant px-2 py-0.5 rounded-full">
-                    {tab === 'users' ? users.length : tab === 'consents' ? consents.length : feedbacks.length}
-                  </span>
+                  {tab.label}
+                  {tab.count !== null && (
+                    <span className="ml-2 text-xs bg-surface-dim text-on-surface-variant px-2 py-0.5 rounded-full">
+                      {tab.count}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -1285,6 +1397,66 @@ export default function AdminDashboard() {
           ) : (
             <div className="flex-1 min-h-0">
               
+              {/* Overview Tab */}
+              {activeTab === 'overview' && (
+                <AdminOverviewPanel
+                  data={overviewData}
+                  loading={loading}
+                  onNavigate={(tab) => setActiveTab(tab)}
+                  onRefresh={() => loadData('overview')}
+                />
+              )}
+
+              {/* Safety / Risk Logs Tab */}
+              {activeTab === 'safety' && (
+                <div className="h-full flex flex-col">
+                  <AdminSafetyLogsPanel
+                    logs={search ? riskLogs.filter(r =>
+                      (r.user_label || '').toLowerCase().includes(search.toLowerCase()) ||
+                      (r.trigger_phrase || '').toLowerCase().includes(search.toLowerCase()) ||
+                      (r.system_response || '').toLowerCase().includes(search.toLowerCase())
+                    ) : riskLogs}
+                    loading={loading}
+                  />
+                </div>
+              )}
+
+              {/* Security & Threat Sentinel Tab */}
+              {activeTab === 'security' && (
+                <AdminSecurityPanel
+                  summary={threatSummary}
+                  loading={loading}
+                  onUnban={handleUnbanHost}
+                  onRefresh={() => loadData('security')}
+                />
+              )}
+
+              {/* Persistent Audit Logs Tab */}
+              {activeTab === 'audit' && (
+                <div className="h-full flex flex-col">
+                  <AdminAuditLogsPanel
+                    logs={search ? auditLogs.filter(a =>
+                      (a.event_type || '').toLowerCase().includes(search.toLowerCase()) ||
+                      (a.details || '').toLowerCase().includes(search.toLowerCase()) ||
+                      (a.actor_id || '').toLowerCase().includes(search.toLowerCase())
+                    ) : auditLogs}
+                    loading={loading}
+                    category={auditCategory}
+                    onCategoryChange={(cat) => setAuditCategory(cat)}
+                  />
+                </div>
+              )}
+
+              {/* Feature Flags Tab */}
+              {activeTab === 'flags' && (
+                <AdminFeatureFlagsPanel
+                  flags={featureFlags}
+                  loading={loading}
+                  onToggle={handleToggleFeatureFlag}
+                  onCreate={handleCreateFeatureFlag}
+                />
+              )}
+
               {/* Users Tab */}
               {activeTab === 'users' && (
                 <div className="h-full flex flex-col gap-3">
@@ -1576,7 +1748,7 @@ export default function AdminDashboard() {
                   <div className="p-4 sm:p-5 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="material-symbols-outlined text-primary text-[20px]">tune</span>
+                        <AppIcon name="tune" size={20} className="text-primary" />
                         <h3 className="text-sm sm:text-base font-bold text-on-surface">Feedback Flow Version</h3>
                         <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
                           feedbackMode === 'new' 
@@ -1807,6 +1979,29 @@ export default function AdminDashboard() {
         onClose={() => setGlobalStatusModal({ open: false, action: 'block_all' })}
         onConfirm={handleGlobalStatusAction}
       />
+
+      {/* Toast Notification Banner */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-6 right-6 z-[60] px-4 py-3 rounded-xl shadow-lg border text-sm font-medium flex items-center gap-2.5 transition-all ${
+            toast.type === 'error'
+              ? 'bg-rose-600 text-white border-rose-500'
+              : 'bg-emerald-600 text-white border-emerald-500'
+          }`}
+        >
+          <AppIcon name={toast.type === 'error' ? 'error' : 'check_circle'} size={18} />
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="ml-2 opacity-80 hover:opacity-100 cursor-pointer"
+            aria-label="Dismiss notification"
+          >
+            <AppIcon name="close" size={16} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

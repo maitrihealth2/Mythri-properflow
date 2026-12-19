@@ -1,5 +1,6 @@
 import os
 import uuid
+from typing import Optional
 from datetime import datetime, timedelta, timezone
 import csv
 from io import StringIO
@@ -877,3 +878,180 @@ def unban_host(req: UnbanRequest, admin=Depends(require_admin), db: Session = De
         db=db,
     )
     return {"status": "success", "unbanned": unbanned, "ip": req.ip}
+
+
+# ── Overview, Safety/Risk Logs & Feature Flags Management ────────────────────
+
+@router.get("/overview")
+def get_admin_overview(admin=Depends(require_admin), db: Session = Depends(get_db)):
+    """Live system overview metrics for the Admin Operations Dashboard."""
+    from core.database.models import RiskLog, SystemMaintenance, FeatureFlag
+    from core.logger.terminal import CommandCenter
+
+    total_users = db.query(func.count(User.id)).scalar() or 0
+    waitlist_users = db.query(func.count(User.id)).filter(User.waitlist_status == "waitlisted").scalar() or 0
+    blocked_users = db.query(func.count(User.id)).filter(User.is_active == False).scalar() or 0
+    approved_users = total_users - waitlist_users
+    total_sessions = db.query(func.count(DBSession.id)).scalar() or 0
+    total_messages = db.query(func.count(Message.id)).scalar() or 0
+    total_feedbacks = db.query(func.count(UserFeedback.id)).scalar() or 0
+    avg_rating_raw = db.query(func.avg(UserFeedback.rating)).filter(UserFeedback.rating != None).scalar()
+    total_risk_logs = db.query(func.count(RiskLog.id)).scalar() or 0
+    crisis_sessions = db.query(func.count(DBSession.id)).filter(DBSession.is_crisis_flagged == True).scalar() or 0
+
+    try:
+        total_audit_logs = db.query(func.count(AuditLog.id)).scalar() or 0
+    except Exception:
+        total_audit_logs = 0
+
+    total_flags = db.query(func.count(FeatureFlag.id)).scalar() or 0
+    active_flags = db.query(func.count(FeatureFlag.id)).filter(FeatureFlag.is_active_for_all == True).scalar() or 0
+
+    maint = db.query(SystemMaintenance).order_by(SystemMaintenance.id.desc()).first()
+    maint_enabled = bool(maint and maint.is_enabled)
+    fb_cfg = db.query(AppConfiguration).filter(AppConfiguration.config_key == "feedback_flow_version").first()
+    feedback_mode = fb_cfg.config_value if fb_cfg else "new"
+
+    return {
+        "users": {
+            "total": total_users,
+            "approved": approved_users,
+            "waitlisted": waitlist_users,
+            "blocked": blocked_users,
+        },
+        "conversations": {
+            "total_sessions": total_sessions,
+            "total_messages": total_messages,
+            "crisis_sessions": crisis_sessions,
+        },
+        "feedback": {
+            "total": total_feedbacks,
+            "average_rating": round(float(avg_rating_raw), 2) if avg_rating_raw is not None else None,
+            "active_mode": feedback_mode,
+        },
+        "safety": {
+            "risk_logs_total": total_risk_logs,
+            "audit_logs_total": total_audit_logs,
+        },
+        "features": {
+            "total_flags": total_flags,
+            "active_global_flags": active_flags,
+        },
+        "maintenance_enabled": maint_enabled,
+        "system_health": getattr(CommandCenter, "health_status", {}),
+    }
+
+
+@router.get("/risk-logs")
+def get_admin_risk_logs(
+    limit: int = 100,
+    admin=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Returns safety/crisis RiskLog events with masked user identity for clinical/safety review."""
+    from core.database.models import RiskLog
+
+    capped_limit = max(1, min(limit, 300))
+    rows = (
+        db.query(RiskLog, User)
+        .outerjoin(User, RiskLog.user_id == User.id)
+        .order_by(RiskLog.created_at.desc())
+        .limit(capped_limit)
+        .all()
+    )
+    return {
+        "count": len(rows),
+        "logs": [
+            {
+                "id": r.id,
+                "session_id": r.session_id,
+                "message_id": r.message_id,
+                "user_id": r.user_id,
+                "user_label": _pseudonymize_username(u.username, u.id) if u else f"user_{r.user_id}",
+                "user_email_masked": _mask_email(u.email) if u else "",
+                "trigger_phrase": r.trigger_phrase,
+                "system_response": r.system_response,
+                "helpline_shown": bool(r.helpline_shown),
+                "created_at": r.created_at,
+            }
+            for r, u in rows
+        ],
+    }
+
+
+class FeatureFlagToggleRequest(BaseModel):
+    feature_name: str = Field(..., min_length=2, max_length=100)
+    is_active_for_all: bool
+    description: Optional[str] = Field(default=None, max_length=255)
+
+
+@router.get("/feature-flags")
+def get_admin_feature_flags(admin=Depends(require_admin), db: Session = Depends(get_db)):
+    """Lists all feature flags and their global rollout state."""
+    from core.database.models import FeatureFlag, UserFeatureAccess
+
+    flags = db.query(FeatureFlag).order_by(FeatureFlag.feature_name.asc()).all()
+    beta_counts = dict(
+        db.query(UserFeatureAccess.feature_name, func.count(UserFeatureAccess.id))
+        .group_by(UserFeatureAccess.feature_name)
+        .all()
+    )
+    return {
+        "flags": [
+            {
+                "id": f.id,
+                "feature_name": f.feature_name,
+                "description": getattr(f, "description", None) or "",
+                "is_active_for_all": bool(f.is_active_for_all),
+                "beta_user_count": int(beta_counts.get(f.feature_name, 0)),
+            }
+            for f in flags
+        ]
+    }
+
+
+@router.post("/feature-flags")
+def upsert_admin_feature_flag(
+    req: FeatureFlagToggleRequest,
+    admin=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Creates or toggles a global feature flag with persistent audit logging."""
+    from core.database.models import FeatureFlag
+
+    name = req.feature_name.strip().lower().replace(" ", "_")
+    flag = db.query(FeatureFlag).filter(FeatureFlag.feature_name == name).first()
+    if not flag:
+        kwargs = {"feature_name": name, "is_active_for_all": req.is_active_for_all}
+        if hasattr(FeatureFlag, "description") and req.description is not None:
+            kwargs["description"] = req.description.strip()
+        flag = FeatureFlag(**kwargs)
+        db.add(flag)
+    else:
+        flag.is_active_for_all = req.is_active_for_all
+        if hasattr(FeatureFlag, "description") and req.description is not None:
+            flag.description = req.description.strip()
+    db.commit()
+    db.refresh(flag)
+
+    admin_email = admin.get("email", "admin")
+    record_audit_log(
+        "ADMIN_FEATURE_FLAG_UPDATE",
+        "admin",
+        actor_type="admin",
+        actor_id=admin_email,
+        target_type="feature_flag",
+        target_id=name,
+        details=f"Admin {admin_email} set feature flag '{name}' is_active_for_all={req.is_active_for_all}",
+        metadata_json={"feature_name": name, "is_active_for_all": req.is_active_for_all},
+        db=db,
+    )
+    return {
+        "status": "success",
+        "flag": {
+            "id": flag.id,
+            "feature_name": flag.feature_name,
+            "description": getattr(flag, "description", None) or "",
+            "is_active_for_all": bool(flag.is_active_for_all),
+        },
+    }

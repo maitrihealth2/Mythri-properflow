@@ -744,6 +744,17 @@ def init_db():
         'ALTER TABLE "user_profiles" ALTER COLUMN "full_name" TYPE TEXT;',
         'ALTER TABLE "user_onboarding" ALTER COLUMN "raw_responses" TYPE TEXT USING "raw_responses"::text;',
         'ALTER TABLE "user_journals" ALTER COLUMN "title" TYPE TEXT;',
+        # Sync legacy audit_logs table with AuditLog model columns before creating indexes
+        'ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "event_type" VARCHAR(64) DEFAULT \'LEGACY_EVENT\';',
+        'ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "category" VARCHAR(32) DEFAULT \'system\';',
+        'ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "severity" VARCHAR(20) DEFAULT \'info\';',
+        'ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "actor_type" VARCHAR(20) DEFAULT \'system\';',
+        'ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "actor_id" VARCHAR(128);',
+        'ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "target_type" VARCHAR(50);',
+        'ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "target_id" VARCHAR(128);',
+        'ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "metadata_json" JSON;',
+        'ALTER TABLE "audit_logs" ALTER COLUMN "action" DROP NOT NULL;',
+        'ALTER TABLE "audit_logs" ALTER COLUMN "resource" DROP NOT NULL;',
     ] + index_statements
 
     if "postgres" in DATABASE_URL:
@@ -751,7 +762,8 @@ def init_db():
         with engine.begin() as conn:
             for stmt in migration_statements:
                 try:
-                    conn.execute(text(stmt))
+                    with conn.begin_nested():
+                        conn.execute(text(stmt))
                 except Exception as e:
                     print(f"[DB MIGRATE WARNING] {e}")
     else:

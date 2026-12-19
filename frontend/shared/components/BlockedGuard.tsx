@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { logout } from '@/core/api'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
+import AppIcon from '@/shared/components/AppIcon'
 
 export function BlockedGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -91,9 +92,7 @@ export function BlockedGuard({ children }: { children: React.ReactNode }) {
           <div className="relative mb-6">
             <div className="absolute inset-0 rounded-3xl bg-rose-500/20 blur-xl pointer-events-none" />
             <div className="relative w-20 h-20 rounded-3xl bg-white/90 dark:bg-[#201a24] border border-rose-200 dark:border-rose-900/50 shadow-xl flex items-center justify-center text-rose-600 dark:text-rose-400">
-              <span className="material-symbols-outlined text-4xl" style={{ fontVariationSettings: "'FILL' 1, 'wght' 400" }}>
-                lock_person
-              </span>
+              <AppIcon name="lock_person" size={36} strokeWidth={1.8} />
             </div>
           </div>
 
@@ -123,7 +122,7 @@ export function BlockedGuard({ children }: { children: React.ReactNode }) {
               </>
             ) : (
               <>
-                <span className="material-symbols-outlined text-base">logout</span>
+                <AppIcon name="logout" size={16} />
                 <span>Log Out</span>
               </>
             )}

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { login, register, googleLogin, forgotPassword, safeLogError } from '@/core/api'
 import { useAuth } from '@/shared/components/contexts/AuthContext'
+import AppIcon from '@/shared/components/AppIcon'
 import { auth, googleProvider } from '@/core/firebase'
 import { signInWithPopup, sendPasswordResetEmail } from 'firebase/auth'
 
@@ -57,11 +58,25 @@ export default function LoginPage() {
       }
     } catch (err: any) {
       safeLogError("Google Auth Error:", err)
-      const detail = err?.response?.data?.detail || err.userMessage || err.message
-      if (typeof detail === 'string' && detail.toLowerCase().includes('not allowed to access')) {
-        setError("You are not allowed to access right now")
+      const code = err?.code || ''
+      const rawDetail = err?.response?.data?.detail
+      const formattedDetail = Array.isArray(rawDetail)
+        ? rawDetail.map((d: any) => d?.msg || String(d)).join(' ')
+        : (typeof rawDetail === 'string' ? rawDetail : '')
+      const detail = formattedDetail || err.userMessage || err.message || ''
+      const lower = String(detail).toLowerCase()
+      if (lower.includes('not allowed to access')) {
+        setError("You are not allowed to access right now.")
+      } else if (code === 'auth/popup-closed-by-user') {
+        setError("Google sign-in popup was closed before completing.")
+      } else if (code === 'auth/popup-blocked') {
+        setError("Pop-up blocked by your browser. Please allow pop-ups and try again.")
+      } else if (code === 'auth/unauthorized-domain') {
+        setError("This domain is not authorized in Firebase Google Sign-In settings.")
+      } else if (code === 'auth/operation-not-allowed') {
+        setError("Google Sign-In is not enabled in the Firebase project.")
       } else {
-        setError(detail || "Google Sign-In failed.")
+        setError(detail || "Google Sign-In failed. Please try again.")
       }
       setLoading(false)
     }
@@ -131,7 +146,13 @@ export default function LoginPage() {
       }
     } catch (err: any) {
       safeLogError("API Error:", err)
-      let errorMessage = err?.response?.data?.detail || err.userMessage || err.message || "Authentication failed. Please verify your details."
+      const rawDetail = err?.response?.data?.detail
+      let errorMessage = Array.isArray(rawDetail)
+        ? rawDetail.map((d: any) => {
+            const field = Array.isArray(d?.loc) ? d.loc[d.loc.length - 1] : ''
+            return field ? `${field}: ${d?.msg || 'invalid value'}` : (d?.msg || String(d))
+          }).join(' • ')
+        : (typeof rawDetail === 'string' && rawDetail) || err.userMessage || err.message || "Authentication failed. Please verify your details."
       
       if (typeof errorMessage === 'string') {
         const lower = errorMessage.toLowerCase()
@@ -142,7 +163,7 @@ export default function LoginPage() {
         } else if (lower.includes('email-already-in-use') || lower.includes('email_exists')) {
           errorMessage = "An account with this email already exists."
         } else if (lower.includes('weak-password')) {
-          errorMessage = "Password should be at least 6 characters."
+          errorMessage = "Password should be at least 8 characters."
         }
       }
       
@@ -250,7 +271,7 @@ export default function LoginPage() {
 
                 {/* Assurance badge */}
                 <div className="hidden lg:flex items-center gap-2 mt-8 px-4 py-2 rounded-full bg-white/20 backdrop-blur-md border border-white/30 text-white/95 text-xs shadow-sm">
-                  <span className="material-symbols-outlined text-[16px]">lock</span>
+                  <AppIcon name="lock" size={16} />
                   <span>Private, encrypted sanctuary</span>
                 </div>
               </div>
@@ -311,13 +332,13 @@ export default function LoginPage() {
               {/* Status Alerts (Floating pills) */}
               {error && (
                 <div className="mb-5 p-3.5 rounded-2xl bg-red-950/20 backdrop-blur-md border border-red-800/30 text-red-950 text-xs sm:text-sm flex items-start gap-2.5 shadow-sm animate-fade-in-up">
-                  <span className="material-symbols-outlined text-[18px] text-red-900 shrink-0 mt-0.5">error</span>
+                  <AppIcon name="error" size={18} className="text-red-900 shrink-0 mt-0.5" />
                   <span className="font-medium">{error}</span>
                 </div>
               )}
               {successMessage && (
                 <div className="mb-5 p-3.5 rounded-2xl bg-emerald-950/20 backdrop-blur-md border border-emerald-800/30 text-emerald-950 text-xs sm:text-sm flex items-start gap-2.5 shadow-sm animate-fade-in-up">
-                  <span className="material-symbols-outlined text-[18px] text-emerald-900 shrink-0 mt-0.5">check_circle</span>
+                  <AppIcon name="check_circle" size={18} className="text-emerald-900 shrink-0 mt-0.5" />
                   <span className="font-medium">{successMessage}</span>
                 </div>
               )}
@@ -328,7 +349,7 @@ export default function LoginPage() {
                   {/* Floating Email Input Pill */}
                   <div className="relative group">
                     <div className="absolute inset-y-0 left-0 pl-4.5 flex items-center pointer-events-none text-[#5C4538]">
-                      <span className="material-symbols-outlined text-[20px]">mail</span>
+                      <AppIcon name="mail" size={19} />
                     </div>
                     <input 
                       type="email" 
@@ -374,7 +395,7 @@ export default function LoginPage() {
                   {mode === 'create' && (
                     <div className="relative group">
                       <div className="absolute inset-y-0 left-0 pl-4.5 flex items-center pointer-events-none text-[#5C4538]">
-                        <span className="material-symbols-outlined text-[20px]">person</span>
+                        <AppIcon name="person" size={19} />
                       </div>
                       <input 
                         type="text" 
@@ -390,7 +411,7 @@ export default function LoginPage() {
                   {/* Floating Email / Username Input Pill */}
                   <div className="relative group">
                     <div className="absolute inset-y-0 left-0 pl-4.5 flex items-center pointer-events-none text-[#5C4538]">
-                      <span className="material-symbols-outlined text-[20px]">mail</span>
+                      <AppIcon name="mail" size={19} />
                     </div>
                     <input 
                       type="text" 
@@ -406,7 +427,7 @@ export default function LoginPage() {
                   {/* Floating Password Input Pill */}
                   <div className="relative group">
                     <div className="absolute inset-y-0 left-0 pl-4.5 flex items-center pointer-events-none text-[#5C4538]">
-                      <span className="material-symbols-outlined text-[20px]">lock</span>
+                      <AppIcon name="lock" size={19} />
                     </div>
                     <input 
                       type={showPassword ? 'text' : 'password'} 
@@ -423,9 +444,7 @@ export default function LoginPage() {
                       aria-label="Toggle password visibility"
                       className="absolute inset-y-0 right-0 pr-4 flex items-center text-[#5C4538] hover:text-[#2F1E16] focus:outline-none"
                     >
-                      <span className="material-symbols-outlined text-[20px]">
-                        {showPassword ? 'visibility_off' : 'visibility'}
-                      </span>
+                      <AppIcon name={showPassword ? 'visibility_off' : 'visibility'} size={19} />
                     </button>
                   </div>
 
@@ -433,7 +452,7 @@ export default function LoginPage() {
                   {mode === 'create' && (
                     <div className="relative group">
                       <div className="absolute inset-y-0 left-0 pl-4.5 flex items-center pointer-events-none text-[#5C4538]">
-                        <span className="material-symbols-outlined text-[20px]">lock</span>
+                        <AppIcon name="lock" size={19} />
                       </div>
                       <input 
                         type={showConfirmPassword ? 'text' : 'password'} 
@@ -450,9 +469,7 @@ export default function LoginPage() {
                         aria-label="Toggle confirm password visibility"
                         className="absolute inset-y-0 right-0 pr-4 flex items-center text-[#5C4538] hover:text-[#2F1E16] focus:outline-none"
                       >
-                        <span className="material-symbols-outlined text-[20px]">
-                          {showConfirmPassword ? 'visibility_off' : 'visibility'}
-                        </span>
+                        <AppIcon name={showConfirmPassword ? 'visibility_off' : 'visibility'} size={19} />
                       </button>
                     </div>
                   )}

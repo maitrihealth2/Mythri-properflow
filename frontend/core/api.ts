@@ -536,6 +536,45 @@ export const disableAdminMaintenanceMode = async (): Promise<MaintenanceStatus> 
   return response.data
 }
 
+export const getAdminOverview = async () => {
+  const response = await api.get('/api/admin/overview')
+  return response.data
+}
+
+export const getAdminRiskLogs = async (limit: number = 100) => {
+  const response = await api.get('/api/admin/risk-logs', { params: { limit } })
+  return response.data
+}
+
+export const getAdminAuditLogs = async (params?: { category?: string; event_type?: string; limit?: number; skip?: number }) => {
+  const response = await api.get('/api/admin/audit-logs', { params })
+  return response.data
+}
+
+export const getAdminThreatSummary = async () => {
+  const response = await api.get('/api/admin/security/threat-summary')
+  return response.data
+}
+
+export const unbanAdminHost = async (ip: string) => {
+  const response = await api.post('/api/admin/security/unban', { ip })
+  return response.data
+}
+
+export const getAdminFeatureFlags = async () => {
+  const response = await api.get('/api/admin/feature-flags')
+  return response.data
+}
+
+export const upsertAdminFeatureFlag = async (payload: {
+  feature_name: string
+  is_active_for_all: boolean
+  description?: string
+}) => {
+  const response = await api.post('/api/admin/feature-flags', payload)
+  return response.data
+}
+
 /**
  * Sanitizes and safely logs errors to prevent exposing passwords, credentials, or bearer tokens.
  */

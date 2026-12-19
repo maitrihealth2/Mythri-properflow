@@ -132,67 +132,87 @@ def set_refresh_cookie(response: Response, refresh_token: str):
 
 
 @router.post("/register", response_model=TokenResponse)
-async def register(req: RegisterRequest, response: Response, db: Session = Depends(get_db)):
-    if db.query(User).filter(User.email == req.email).first():
-        raise HTTPException(status_code=400, detail="Email already registered")
-    if db.query(User).filter(User.username == req.username).first():
-        raise HTTPException(status_code=400, detail="Username already taken")
-
+async def register(req: RegisterRequest, response: Response):
+    import os
     from providers.firebase.firebase_rest import firebase_client
-    await firebase_client.register(req.email, req.password)
+    from core.logger.terminal import CommandCenter
 
-    try:
-        # Assign next sequential waitlist ticket number
-        highest_number = db.query(func.coalesce(func.max(User.waitlist_number), 0)).scalar() or 0
-        next_waitlist_number = highest_number + 1
+    email_norm = req.email.strip().lower()
+    username_clean = req.username.strip()
+    if len(username_clean) < 3:
+        raise HTTPException(status_code=400, detail="Username must be at least 3 characters.")
 
-        user = User(
-            username=req.username, email=req.email,
-            hashed_password="firebase_managed",
-            preferred_language=req.preferred_language,
-            is_active=True,
-            waitlist_status="waitlisted",
-            waitlist_number=next_waitlist_number
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
+    def _check_existing():
+        with SessionLocal() as db:
+            if db.query(User).filter(func.lower(User.email) == email_norm).first():
+                raise HTTPException(status_code=400, detail="Email already registered")
+            if db.query(User).filter(User.username == username_clean).first():
+                raise HTTPException(status_code=400, detail="Username already taken")
 
-        # Create initial profile and onboarding with custom name
-        profile = UserProfile(
-            user_id=user.id,
-            preferred_name=req.username,
-            full_name=req.username
-        )
-        db.add(profile)
+    await asyncio.to_thread(_check_existing)
 
-        onboarding = UserOnboarding(
-            user_id=user.id,
-            preferred_name=req.username,
-            language=req.preferred_language,
-            is_completed=True,
-            conversation_style="auto_adaptive"
-        )
-        db.add(onboarding)
-        db.commit()
+    # Register in Firebase without holding a DB pool connection open
+    await firebase_client.register(email_norm, req.password)
 
-        token = create_access_token({"user_id": user.id, "username": user.username})
-        refresh_str, refresh_jti, refresh_family = create_refresh_token({"user_id": user.id, "username": user.username})
-        store_refresh_token(db, user.id, refresh_jti, refresh_family)
-        set_refresh_cookie(response, refresh_str)
+    default_wl = os.getenv("DEFAULT_WAITLIST_STATUS", "waitlisted").strip().lower()
+    if default_wl not in ("approved", "waitlisted"):
+        default_wl = "waitlisted"
 
-        return TokenResponse(
-            access_token=token,
-            username=user.username,
-            needs_onboarding=False,
-            waitlist_status=user.waitlist_status or "waitlisted",
-            waitlist_number=user.waitlist_number
-        )
-    except Exception as e:
-        db.rollback()
-        if isinstance(e, HTTPException):
-            raise e
-        raise HTTPException(status_code=500, detail="Registration failed. Please try again.")
+    def _create_user_db():
+        with SessionLocal() as db:
+            try:
+                highest_number = db.query(func.coalesce(func.max(User.waitlist_number), 0)).scalar() or 0
+                next_waitlist_number = highest_number + 1
+
+                user = User(
+                    username=username_clean,
+                    email=email_norm,
+                    hashed_password="firebase_managed",
+                    preferred_language=req.preferred_language,
+                    is_active=True,
+                    waitlist_status=default_wl,
+                    waitlist_number=next_waitlist_number,
+                )
+                db.add(user)
+                db.flush()
+
+                db.add(UserProfile(
+                    user_id=user.id,
+                    preferred_name=username_clean,
+                    full_name=username_clean,
+                ))
+                db.add(UserOnboarding(
+                    user_id=user.id,
+                    preferred_name=username_clean,
+                    language=req.preferred_language,
+                    is_completed=True,
+                    conversation_style="auto_adaptive",
+                ))
+                db.commit()
+                db.refresh(user)
+
+                token = create_access_token({"user_id": user.id, "username": user.username})
+                refresh_str, refresh_jti, refresh_family = create_refresh_token({"user_id": user.id, "username": user.username})
+                store_refresh_token(db, user.id, refresh_jti, refresh_family)
+                return token, refresh_str, user.username, user.waitlist_status, user.waitlist_number
+            except HTTPException:
+                db.rollback()
+                raise
+            except Exception as e:
+                db.rollback()
+                CommandCenter.log_error(f"Registration DB error for {email_norm}: {e}")
+                raise HTTPException(status_code=500, detail="Registration failed while saving your account. Please try again.")
+
+    token, refresh_str, username, waitlist_status, waitlist_number = await asyncio.to_thread(_create_user_db)
+    set_refresh_cookie(response, refresh_str)
+
+    return TokenResponse(
+        access_token=token,
+        username=username,
+        needs_onboarding=False,
+        waitlist_status=waitlist_status or default_wl,
+        waitlist_number=waitlist_number,
+    )
 
 @router.post("/login", response_model=TokenResponse)
 async def login(request: FastAPIRequest, req: LoginRequest, response: Response):
@@ -282,58 +302,93 @@ async def google_login(req: GoogleLoginRequest, response: Response):
         raise HTTPException(status_code=401, detail="Invalid Google token")
 
     google_user = data["users"][0]
-    email = google_user.get("email")
-    display_name = google_user.get("displayName", "User")
+    email = (google_user.get("email") or "").strip().lower()
+    display_name = (google_user.get("displayName") or "User").strip()
 
     if not email:
         raise HTTPException(status_code=400, detail="Google account has no email")
 
+    def _sanitize_google_username(raw_name: str, fallback_email: str) -> str:
+        import re as _re
+        cleaned = _re.sub(r"[^a-z0-9_]", "", raw_name.replace(" ", "_").lower())
+        if len(cleaned) < 3:
+            cleaned = _re.sub(r"[^a-z0-9_]", "", fallback_email.split("@")[0].lower())
+        if len(cleaned) < 3:
+            cleaned = "user"
+        return cleaned[:42]
+
     def _complete_google_db():
+        import os
+        from core.logger.terminal import CommandCenter
+        default_wl = os.getenv("DEFAULT_WAITLIST_STATUS", "waitlisted").strip().lower()
+        if default_wl not in ("approved", "waitlisted"):
+            default_wl = "waitlisted"
         with SessionLocal() as db:
-            user = db.query(User).filter(User.email == email).first()
+            try:
+                user = db.query(User).filter(func.lower(User.email) == email).first()
 
-            if user and not user.is_active:
-                raise HTTPException(status_code=403, detail="You are not allowed to access right now")
+                if user and not user.is_active:
+                    raise HTTPException(status_code=403, detail="You are not allowed to access right now")
 
-            if not user:
-                base_username = display_name.replace(" ", "").lower()
-                if not base_username:
-                    base_username = email.split("@")[0]
+                if not user:
+                    base_username = _sanitize_google_username(display_name, email)
+                    username = base_username
+                    counter = 1
+                    while db.query(User).filter(User.username == username).first():
+                        suffix = str(counter)
+                        username = f"{base_username[:50 - len(suffix)]}{suffix}"
+                        counter += 1
 
-                username = base_username
-                counter = 1
-                while db.query(User).filter(User.username == username).first():
-                    username = f"{base_username}{counter}"
-                    counter += 1
+                    highest_number = db.query(func.coalesce(func.max(User.waitlist_number), 0)).scalar() or 0
+                    next_waitlist_number = highest_number + 1
 
-                highest_number = db.query(func.coalesce(func.max(User.waitlist_number), 0)).scalar() or 0
-                next_waitlist_number = highest_number + 1
+                    user = User(
+                        username=username,
+                        email=email,
+                        hashed_password="firebase_google_managed",
+                        preferred_language="en-IN",
+                        is_active=True,
+                        waitlist_status=default_wl,
+                        waitlist_number=next_waitlist_number,
+                    )
+                    db.add(user)
+                    db.flush()
 
-                user = User(
-                    username=username,
-                    email=email,
-                    hashed_password="firebase_google_managed",
-                    preferred_language="en-IN",
-                    is_active=True,
-                    waitlist_status="waitlisted",
-                    waitlist_number=next_waitlist_number
-                )
-                db.add(user)
-                db.commit()
-                db.refresh(user)
-                needs_onboarding = True
-            else:
-                onboarding_completed = (
-                    db.query(UserOnboarding.is_completed)
-                    .filter(UserOnboarding.user_id == user.id)
-                    .scalar()
-                )
-                needs_onboarding = True if onboarding_completed is None else (not onboarding_completed)
+                    safe_pref_name = (display_name[:50] if display_name else username)
+                    db.add(UserProfile(
+                        user_id=user.id,
+                        preferred_name=safe_pref_name,
+                        full_name=(display_name[:100] if display_name else username),
+                    ))
+                    db.add(UserOnboarding(
+                        user_id=user.id,
+                        preferred_name=safe_pref_name,
+                        language="en-IN",
+                        is_completed=True,
+                        conversation_style="auto_adaptive",
+                    ))
+                    db.commit()
+                    db.refresh(user)
+                    needs_onboarding = False
+                else:
+                    onboarding_completed = (
+                        db.query(UserOnboarding.is_completed)
+                        .filter(UserOnboarding.user_id == user.id)
+                        .scalar()
+                    )
+                    needs_onboarding = True if onboarding_completed is None else (not onboarding_completed)
 
-            token = create_access_token({"user_id": user.id, "username": user.username})
-            refresh_str, refresh_jti, refresh_family = create_refresh_token({"user_id": user.id, "username": user.username})
-            store_refresh_token(db, user.id, refresh_jti, refresh_family)
-            return token, refresh_str, user.username, needs_onboarding, user.waitlist_status, user.waitlist_number
+                token = create_access_token({"user_id": user.id, "username": user.username})
+                refresh_str, refresh_jti, refresh_family = create_refresh_token({"user_id": user.id, "username": user.username})
+                store_refresh_token(db, user.id, refresh_jti, refresh_family)
+                return token, refresh_str, user.username, needs_onboarding, user.waitlist_status, user.waitlist_number
+            except HTTPException:
+                db.rollback()
+                raise
+            except Exception as e:
+                db.rollback()
+                CommandCenter.log_error(f"Google login DB error for {email}: {e}")
+                raise HTTPException(status_code=500, detail="Google sign-in failed while saving your account. Please try again.")
 
     token, refresh_str, username, needs_onboarding, waitlist_status, waitlist_number = await asyncio.to_thread(_complete_google_db)
     set_refresh_cookie(response, refresh_str)

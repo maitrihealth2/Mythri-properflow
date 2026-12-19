@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react'
 import { usePathname } from 'next/navigation'
 import { getMaintenanceStatus, MaintenanceStatus } from '@/core/api'
 import { fetchWithSWR, getCached } from '@/core/moduleCache'
+import AppIcon from '@/shared/components/AppIcon'
 
 const MAINTENANCE_CACHE_KEY = 'maintenance:status'
 const MAINTENANCE_TTL_MS = 30_000
@@ -127,9 +128,7 @@ export function MaintenanceGuard({ children }: { children: React.ReactNode }) {
           <div className="relative mb-8">
             <div className="absolute inset-0 rounded-3xl bg-[#80523B]/15 blur-xl pointer-events-none" />
             <div className="relative w-24 h-24 rounded-3xl bg-white/80 backdrop-blur-md border border-[#D6BEA4] shadow-xl flex items-center justify-center text-[#80523B]">
-              <span className="material-symbols-outlined text-4xl" style={{ fontVariationSettings: "'FILL' 1, 'wght' 300" }}>
-                lock_clock
-              </span>
+              <AppIcon name="lock_clock" size={36} strokeWidth={1.7} />
             </div>
           </div>
 
@@ -197,7 +196,7 @@ export function MaintenanceGuard({ children }: { children: React.ReactNode }) {
             </div>
           ) : (
             <div className="flex items-center gap-2 text-sm text-[#80523B] bg-white/60 px-5 py-2.5 rounded-full border border-[#D6BEA4] shadow-sm mb-4">
-              <span className="material-symbols-outlined text-base animate-spin">refresh</span>
+              <AppIcon name="refresh" size={16} className="animate-spin" />
               <span>Maintenance in progress. We will be back shortly.</span>
             </div>
           )}

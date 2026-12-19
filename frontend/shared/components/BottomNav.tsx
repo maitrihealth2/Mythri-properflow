@@ -1,6 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import AppIcon from '@/shared/components/AppIcon'
 
 const navItems = [
   { href: '/home', label: 'Home', icon: 'home' },
@@ -31,18 +32,13 @@ export default function BottomNav() {
             {isActive ? (
               <>
                 <div className="bg-primary text-white p-2.5 rounded-full shadow-lg flex items-center justify-center transition-transform duration-300 -translate-y-1">
-                  <span
-                    className="material-symbols-outlined text-[22px]"
-                    style={{ fontVariationSettings: "'FILL' 1" }}
-                  >
-                    {icon}
-                  </span>
+                  <AppIcon name={icon} size={22} filled />
                 </div>
                 <span className="text-[10px] font-label-md font-bold -mt-0.5">{label}</span>
               </>
             ) : (
               <>
-                <span className="material-symbols-outlined text-[24px] mt-1">{icon}</span>
+                <AppIcon name={icon} size={24} className="mt-1" />
                 <span className="text-[10px] font-label-md mt-0.5">{label}</span>
               </>
             )}
